@@ -27,7 +27,30 @@ body{margin:0;background:var(--bg);color:var(--ink);
 /* ---------- top bar ---------- */
 .topbar{display:flex;align-items:center;gap:10px;padding:10px 14px;background:var(--panel);
   border-bottom:1px solid var(--line);flex:0 0 auto;flex-wrap:wrap}
-.brand{font-weight:650;font-size:14px;padding-right:6px;color:var(--muted);white-space:nowrap}
+.savestate{font-size:11.5px;color:var(--muted);white-space:nowrap;min-width:112px}
+.savestate.warn{color:#e5484d;font-weight:600}
+
+/* file menu */
+.menu{position:relative}
+.menupop{position:absolute;top:calc(100% + 6px);left:0;z-index:40;width:298px;padding:6px;
+  background:var(--panel);border:1px solid var(--line-strong);border-radius:10px;box-shadow:var(--shadow)}
+.mi{display:flex;align-items:baseline;gap:8px;width:100%;border:none;background:none;border-radius:7px;
+  padding:7px 9px;text-align:left;font-size:13px}
+.mi:hover{background:var(--chip)}
+.mi > span{flex:0 0 auto}
+.mi > em{font-style:normal;font-size:11px;color:var(--muted);margin-left:auto;text-align:right}
+.msep{border-top:1px solid var(--line);margin:6px 2px 4px;padding-top:7px;
+  font-size:10.5px;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);font-weight:650}
+.msep:empty{padding-top:0}
+.mrow{display:flex;align-items:stretch;border-radius:7px}
+.mrow:hover{background:var(--chip)}
+.mrow.on > .mi > span{color:var(--accent)}
+.mrow .mi{overflow:hidden}
+.mrow .mi > span{flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mrow:hover .mi{background:none}
+.mdel{border:none;background:none;color:var(--muted);padding:0 9px;border-radius:7px;font-size:15px;line-height:1}
+.mdel:hover{background:#e5484d;color:#fff}
+.mempty{padding:6px 9px 8px;font-size:12px;color:var(--muted)}
 #title{font-size:15px;font-weight:650;letter-spacing:-.01em;padding:4px 8px;border-radius:6px;
   border:1px solid transparent;min-width:120px;outline:none}
 #title:hover{border-color:var(--line)}
@@ -128,8 +151,12 @@ kbd{background:var(--chip);border:1px solid var(--line-strong);border-bottom-wid
 <body>
 
 <div class="topbar">
-  <span class="brand">Roadmap</span>
+  <div class="menu">
+    <button id="fileBtn" title="Roadmaps, saving and opening">Roadmap &#9662;</button>
+    <div class="menupop" id="filePop" hidden></div>
+  </div>
   <div id="title" contenteditable="plaintext-only" spellcheck="false"></div>
+  <span id="saveState" class="savestate"></span>
   <div class="sep"></div>
   <label class="field">Start <input type="month" id="startMonth"></label>
   <label class="field">Months <input type="number" id="monthCount" min="3" max="36" step="1"></label>
@@ -140,17 +167,16 @@ kbd{background:var(--chip);border:1px solid var(--line-strong);border-bottom-wid
   <button id="btnPng">PNG</button>
   <button id="btnPptx" class="primary">PowerPoint</button>
   <div class="sep"></div>
-  <button id="btnSave" title="Download this roadmap as a .json file">Save</button>
-  <button id="btnLoad" title="Open a .json roadmap">Open</button>
   <button id="btnTheme" title="Toggle dark mode">&#9686;</button>
-  <input type="file" id="fileInput" accept=".json,application/json" hidden>
+  <input type="file" id="fileInput" accept=".html,.htm,.json,text/html,application/json" hidden>
 </div>
 
 <div class="workspace">
   <div class="scroller">
     <div id="board"></div>
     <div class="hint">Drag across empty space in a lane to create a bar &middot; drag a bar to move it &middot;
-      drag its edges to resize &middot; <kbd>Del</kbd> removes the selection &middot; everything autosaves in this browser.</div>
+      drag its edges to resize &middot; <kbd>Del</kbd> removes the selection.<br>
+      Work autosaves in this browser; <b>Roadmap &#9662;</b> keeps several on the go and saves one to a file you can reopen or send on.</div>
     <div class="hint" id="offscreen"></div>
   </div>
   <aside id="inspector"></aside>
@@ -172,13 +198,24 @@ const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov
 const PALETTE = ["#3b82f6","#8b5cf6","#ec4899","#f43f5e","#f59e0b","#10b981",
                  "#14b8a6","#0ea5e9","#6366f1","#84cc16","#f97316","#64748b"];
 const GEO = { width:1280, labelW:200, headH:56, rowH:34, rowGap:8, padY:10, titleH:44 };
-const STORE = "roadmapBuilder.v1";
+const STORE = "roadmapBuilder.v2";
+const K_INDEX   = STORE + ".index";          // [{id, name, updatedAt}], newest first
+const K_CURRENT = STORE + ".current";        // id of the roadmap last open
+const K_DOC     = id => STORE + ".doc." + id;
+const K_THEME   = STORE + ".theme";
+
+/* localStorage that never throws — private windows, blocked storage, Node. */
+const LS = {
+  get(k){ try { return localStorage.getItem(k); } catch(e){ return null; } },
+  set(k,v){ try { localStorage.setItem(k,v); return true; } catch(e){ return false; } },
+  del(k){ try { localStorage.removeItem(k); } catch(e){} }
+};
 
 /* ============================ state ============================ */
-let state = load() || sample();
-let sel = null;                       // selected item id
 const HAS_DOM = typeof document !== "undefined";
-let theme = (HAS_DOM && localStorage.getItem(STORE + ".theme")) || "light";
+let state = sample();                 // replaced by boot()
+let sel = null;                       // selected item id
+let theme = LS.get(K_THEME) || "light";
 
 function uid(){ return Math.random().toString(36).slice(2,9); }
 
@@ -186,6 +223,7 @@ function sample(){
   const now = new Date();
   const o = now.getFullYear() * 12 + now.getMonth();   // items carry absolute months
   return {
+    id: uid(),
     title: "Product Roadmap",
     startY: now.getFullYear(), startM: now.getMonth(),
     months: 12,
@@ -209,16 +247,138 @@ function sample(){
   };
 }
 
-function save(){
-  try { localStorage.setItem(STORE, JSON.stringify(state)); } catch(e){}
+/* ============================ the roadmap library ============================
+   Every roadmap is its own record in this browser, so you can keep several on the
+   go and come back to any of them. Files (.html / .json) are snapshots of one. */
+
+function valid(s){ return !!(s && Array.isArray(s.lanes) && Array.isArray(s.items)); }
+
+function listDocs(){
+  try { const l = JSON.parse(LS.get(K_INDEX)); return Array.isArray(l) ? l : []; }
+  catch(e){ return []; }
 }
-function load(){
+function readDoc(id){
+  try { const s = JSON.parse(LS.get(K_DOC(id))); return valid(s) ? s : null; }
+  catch(e){ return null; }
+}
+
+let lastSaved = 0, storageOK = true;
+
+/** Autosave the open roadmap. Called after every change. */
+function save(){
+  state.savedAt = Date.now();
+  const ok = LS.set(K_DOC(state.id), JSON.stringify(state));
+  if(ok){
+    LS.set(K_CURRENT, state.id);
+    const list = listDocs().filter(d => d.id !== state.id);
+    list.unshift({ id:state.id, name:state.title, updatedAt:state.savedAt });
+    LS.set(K_INDEX, JSON.stringify(list));
+    lastSaved = state.savedAt;
+  }
+  if(ok !== storageOK){ storageOK = ok; }
+  markSaved();
+}
+
+function openDoc(id){
+  const s = readDoc(id);
+  if(!s) return false;
+  state = s; sel = null;
+  LS.set(K_CURRENT, id);
+  lastSaved = s.savedAt || 0;
+  render();
+  return true;
+}
+
+function blankDoc(){
+  const now = new Date();
+  return {
+    id: uid(), title: "Untitled roadmap",
+    startY: now.getFullYear(), startM: now.getMonth(), months: 12,
+    lanes: [1,2,3].map(i => ({ id:uid(), name:"Lane " + i, color:PALETTE[(i-1) % PALETTE.length] })),
+    items: []
+  };
+}
+function newDoc(){ state = blankDoc(); sel = null; save(); render(); toast("New roadmap started"); }
+
+function duplicateDoc(){
+  const copy = JSON.parse(JSON.stringify(state));
+  copy.id = uid();
+  copy.title = state.title.replace(/ copy( \d+)?$/, "") + " copy";
+  state = copy; sel = null; save(); render();
+  toast("Duplicated — you are now editing the copy");
+}
+
+function deleteDoc(id){
+  const entry = listDocs().find(d => d.id === id);
+  if(!confirm(`Delete "${entry ? entry.name : "this roadmap"}" from this browser?\n\nAny .html or .json file you saved of it is unaffected.`)) return;
+  LS.del(K_DOC(id));
+  LS.set(K_INDEX, JSON.stringify(listDocs().filter(d => d.id !== id)));
+  if(id === state.id){
+    const next = listDocs()[0];
+    if(!next || !openDoc(next.id)) newDoc();
+  } else render();
+  toast("Deleted");
+}
+
+/** State read out of a snapshot file, ignoring bookkeeping fields. */
+function sameState(a, b){
+  const strip = s => { const c = { ...s }; delete c.savedAt; return JSON.stringify(c); };
+  return strip(a) === strip(b);
+}
+
+/** Take on a roadmap that arrived from a file, without clobbering newer work. */
+function adopt(incoming, source){
+  if(!valid(incoming)){ toast("That file is not a roadmap"); return; }
+  incoming.id = incoming.id || uid();
+  const stored = readDoc(incoming.id);
+  if(stored && !sameState(stored, incoming)){
+    const keepFile = confirm(
+      `"${incoming.title}" is already saved in this browser and differs from this ${source}.\n\n` +
+      `Browser copy: edited ${when(stored.savedAt)}\n` +
+      `This ${source}: saved ${when(incoming.savedAt)}\n\n` +
+      `OK — use the ${source} (replaces the browser copy)\n` +
+      `Cancel — keep the browser copy`);
+    if(!keepFile){ state = stored; sel = null; render(); toast("Kept the copy in this browser"); return; }
+  }
+  state = incoming; sel = null; save(); render();
+  toast("Loaded " + (source === "file" ? "roadmap" : source));
+}
+
+function when(ts){
+  if(!ts) return "at an unknown time";
+  const d = new Date(ts), diff = (Date.now() - ts) / 1000;
+  if(diff < 60) return "just now";
+  if(diff < 3600) return Math.round(diff/60) + " min ago";
+  if(diff < 86400) return Math.round(diff/3600) + "h ago";
+  return d.toLocaleDateString(undefined, { day:"numeric", month:"short" }) +
+         " " + d.toLocaleTimeString(undefined, { hour:"2-digit", minute:"2-digit" });
+}
+
+/** The roadmap baked into this file, if it was saved with "Save as HTML". */
+function embedded(){
+  if(!HAS_DOM) return null;
+  const el = document.getElementById("roadmap-state");
+  if(!el) return null;
+  try { const s = JSON.parse(el.textContent); return valid(s) ? s : null; }
+  catch(e){ return null; }
+}
+
+function boot(){
+  const emb = embedded();
+  if(emb){ adopt(emb, "file"); return; }
+
+  const cur = LS.get(K_CURRENT);
+  if(cur && openDoc(cur)) return;
+  const recent = listDocs()[0];
+  if(recent && openDoc(recent.id)) return;
+
+  // first run in this browser — carry over a v1 autosave if there is one
   try {
-    const raw = localStorage.getItem(STORE);
-    if(!raw) return null;
-    const s = JSON.parse(raw);
-    return (s && Array.isArray(s.lanes) && Array.isArray(s.items)) ? s : null;
-  } catch(e){ return null; }
+    const old = JSON.parse(LS.get("roadmapBuilder.v1"));
+    if(valid(old)){ old.id = old.id || uid(); state = old; save(); render(); return; }
+  } catch(e){}
+
+  state = sample(); save(); render();
 }
 
 /* ============================ helpers ============================ */
@@ -386,6 +546,7 @@ function render(){
     ? `${off} item${off > 1 ? "s" : ""} sit outside this window — widen the range or change the start month to see ${off > 1 ? "them" : "it"}.`
     : "";
 
+  markSaved();
   document.getElementById("title").textContent = state.title;
   document.getElementById("monthCount").value = state.months;
   document.getElementById("startMonth").value =
@@ -832,6 +993,120 @@ async function copyPng(){
   }
 }
 
+/* ============================ save as a working file ============================ */
+
+/** A copy of this whole tool with the current roadmap baked in: open the file
+    later (or send it to someone) and it comes back up exactly as it is now. */
+function saveHtml(){
+  const doc = document.documentElement.cloneNode(true);
+  const q = s => doc.querySelector(s);
+
+  // drop everything the app paints at runtime, so the file stays the size of the tool
+  q("#board").innerHTML = "";
+  q("#inspector").innerHTML = "";
+  q("#title").textContent = "";
+  const clear = ["#offscreen", "#toast", "#saveState"];
+  clear.forEach(s => { const n = q(s); if(n){ n.textContent = ""; n.className = n.id === "toast" ? "" : n.className; } });
+  const pop = q("#filePop"); if(pop){ pop.innerHTML = ""; pop.hidden = true; }
+
+  const prev = q("#roadmap-state"); if(prev) prev.remove();
+  const tag = doc.ownerDocument.createElement("script");
+  tag.id = "roadmap-state";
+  tag.type = "application/json";
+  // a closing script tag inside the JSON would end the tag early, so escape every "<"
+  tag.textContent = JSON.stringify({ ...state, savedAt: Date.now() }).replace(/</g, "\\u003c");
+  q("body").appendChild(tag);
+
+  download(new Blob(["<!doctype html>\n" + doc.outerHTML], { type:"text/html" }), filename("html"));
+  toast("Saved — open that file any time to carry on");
+}
+
+function saveJson(){
+  download(new Blob([JSON.stringify({ ...state, savedAt: Date.now() }, null, 2)],
+                    { type:"application/json" }), filename("json"));
+  toast("Saved to your downloads");
+}
+
+function openFile(file){
+  const r = new FileReader();
+  r.onload = () => {
+    const text = String(r.result);
+    let incoming = null;
+    if(/^\s*[{[]/.test(text)){
+      try { incoming = JSON.parse(text); } catch(e){}
+    } else {
+      // A roadmap saved as HTML. Parse it as a document rather than pattern-matching
+      // the text: this file's own source contains that same pattern, and DOMParser
+      // reads the markup without running any of the scripts in it.
+      try {
+        const el = new DOMParser().parseFromString(text, "text/html")
+                                  .getElementById("roadmap-state");
+        if(el) incoming = JSON.parse(el.textContent);
+      } catch(e){}
+    }
+    if(!valid(incoming)){ toast("No roadmap found in that file"); return; }
+    adopt(incoming, "file");
+  };
+  r.readAsText(file);
+}
+
+/* ============================ file menu ============================ */
+function markSaved(){
+  const n = HAS_DOM && document.getElementById("saveState");
+  if(!n) return;
+  n.textContent = storageOK ? "Saved " + when(lastSaved) : "Not saved — this browser is blocking storage";
+  n.classList.toggle("warn", !storageOK);
+}
+
+function closeMenu(){
+  const pop = document.getElementById("filePop");
+  if(pop) pop.hidden = true;
+}
+
+function renderMenu(){
+  const pop = document.getElementById("filePop");
+  pop.innerHTML = "";
+  const act = (label, hint, fn) => {
+    const b = document.createElement("button");
+    b.className = "mi";
+    b.innerHTML = `<span>${label}</span>` + (hint ? `<em>${hint}</em>` : "");
+    b.onclick = () => { closeMenu(); fn(); };
+    pop.appendChild(b);
+  };
+  const sep = text => {
+    const d = el("div","msep");
+    if(text) d.textContent = text;
+    pop.appendChild(d);
+  };
+
+  act("New roadmap", "", newDoc);
+  act("Duplicate this one", "", duplicateDoc);
+  sep();
+  act("Save as HTML", "the tool + this roadmap in one file", saveHtml);
+  act("Save as JSON", "just the data", saveJson);
+  act("Open a saved file…", "", () => document.getElementById("fileInput").click());
+
+  const docs = listDocs();
+  sep(`In this browser (${docs.length})`);
+  if(!docs.length){ const d = el("div","mempty"); d.textContent = "Nothing saved yet."; pop.appendChild(d); }
+  docs.slice(0, 12).forEach(d => {
+    const row = el("div","mrow" + (d.id === state.id ? " on" : ""));
+    const open = document.createElement("button");
+    open.className = "mi grow";
+    open.innerHTML = `<span>${escapeHtml(d.name || "Untitled")}</span><em>${when(d.updatedAt)}</em>`;
+    open.onclick = () => { closeMenu(); if(d.id !== state.id) openDoc(d.id); };
+    const del = document.createElement("button");
+    del.className = "mdel"; del.textContent = "×"; del.title = "Delete from this browser";
+    del.onclick = e => { e.stopPropagation(); closeMenu(); deleteDoc(d.id); };
+    row.append(open, del);
+    pop.appendChild(row);
+  });
+}
+
+function escapeHtml(s){
+  return String(s).replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c]));
+}
+
 /* ============================ PPTX ============================ */
 function exportPptx(){
   if(typeof PptxGenJS === "undefined"){
@@ -937,32 +1212,35 @@ document.getElementById("addLane").onclick = addLane;
 document.getElementById("btnPng").onclick = exportPng;
 document.getElementById("btnCopy").onclick = copyPng;
 document.getElementById("btnPptx").onclick = exportPptx;
-document.getElementById("btnSave").onclick = () => {
-  download(new Blob([JSON.stringify(state, null, 2)], { type:"application/json" }), filename("json"));
-  toast("Saved to your downloads");
-};
-document.getElementById("btnLoad").onclick = () => document.getElementById("fileInput").click();
 document.getElementById("fileInput").onchange = e => {
-  const f = e.target.files[0]; if(!f) return;
-  const r = new FileReader();
-  r.onload = () => {
-    try {
-      const s = JSON.parse(r.result);
-      if(!s.lanes || !s.items) throw new Error("bad file");
-      state = s; sel = null; commit(); toast("Roadmap loaded");
-    } catch(err){ toast("That file is not a roadmap"); }
-  };
-  r.readAsText(f);
+  const f = e.target.files[0];
+  if(f) openFile(f);
   e.target.value = "";
 };
+document.getElementById("fileBtn").onclick = e => {
+  e.stopPropagation();
+  const pop = document.getElementById("filePop");
+  if(pop.hidden){ renderMenu(); pop.hidden = false; } else pop.hidden = true;
+};
+document.addEventListener("pointerdown", e => { if(!e.target.closest(".menu")) closeMenu(); });
+document.addEventListener("keydown", e => { if(e.key === "Escape") closeMenu(); });
+
 document.getElementById("btnTheme").onclick = () => {
   theme = theme === "dark" ? "light" : "dark";
-  localStorage.setItem(STORE + ".theme", theme);
+  LS.set(K_THEME, theme);
   document.documentElement.dataset.theme = theme;
 };
 
+// dropping a saved .html/.json onto the window opens it
+document.addEventListener("dragover", e => { e.preventDefault(); });
+document.addEventListener("drop", e => {
+  const f = e.dataTransfer && e.dataTransfer.files[0];
+  if(f){ e.preventDefault(); openFile(f); }
+});
+
 document.documentElement.dataset.theme = theme;
-render();
+boot();
+setInterval(markSaved, 30000);       // keep the "saved 5 min ago" line honest
 }
 </script>
 </body>

@@ -17,5 +17,17 @@ const inlined = "<script>\n" + safe + "\n</script>";
 // String.replace would otherwise expand as replacement patterns.
 const out = src.replace(marker, () => inlined);
 
+// A stray closing script tag in the app code (in a comment or a string) silently
+// truncates the page, so check the app block still arrives whole.
+const blocks = [...out.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
+const app = blocks[blocks.length - 1] || "";
+for (const needed of ["exportPptx", "boot()", "saveHtml"]) {
+  if (!app.includes(needed)) {
+    throw new Error(
+      `build aborted: the app script is cut short (no "${needed}" in the last block).\n` +
+      `A literal closing script tag in roadmap.src.html is the usual cause — escape it as <\\/script>.`);
+  }
+}
+
 writeFileSync(join(root, "roadmap.html"), out);
 console.log("roadmap.html written: " + (out.length / 1024).toFixed(0) + " KB");

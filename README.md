@@ -17,6 +17,29 @@ internet). Everything you do autosaves in that browser.
 | Delete | `Del` with a bar selected, or the button in the panel |
 | Lanes | `+ Lane`, click a name to rename, hover a lane for ↑ ↓ ×, click its dot to recolour |
 | Window | `Start` and `Months` set which months are shown — they never alter the plan itself |
+| Sessions | `Roadmap ▾` — new, duplicate, switch between saved roadmaps, save to a file, reopen one |
+
+## Picking work back up
+
+Everything autosaves as you go, and the header says when it last saved. Come back to
+the same browser and the roadmap you were last editing is open again.
+
+`Roadmap ▾` holds as many roadmaps as you want — **New**, **Duplicate**, and a list of
+everything saved in this browser with the last-edited time; click one to switch.
+
+For anything longer-lived than one browser, save the session to a file:
+
+- **Save as HTML** — the tool *and* the roadmap in a single file. Open it later (or
+  send it to a colleague) and it comes straight back up, fully editable. No install,
+  no network, nothing to reconnect.
+- **Save as JSON** — the data on its own, for version control or scripting.
+
+**Open a saved file…** takes either format, and you can drag a saved file onto the
+window instead. If that roadmap is already in this browser and the two differ, you are
+asked which to keep rather than one silently overwriting the other.
+
+> Browser storage is per-browser and per-machine, and clearing site data wipes it. Save
+> to a file for anything you would be unhappy to lose.
 
 ## Get it into slides
 
