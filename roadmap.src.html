@@ -1,0 +1,964 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Roadmap Builder</title>
+<style>
+:root{
+  color-scheme:light;
+  --bg:#f4f5f7; --panel:#ffffff; --ink:#15181d; --muted:#697080; --line:#e2e5ea;
+  --line-strong:#c9cfd8; --accent:#3b6cf6; --chip:#eef1f6;
+  --shadow:0 1px 2px rgba(16,20,28,.06),0 6px 20px rgba(16,20,28,.06);
+  --labelW:200px; --rowH:34px; --rowGap:8px; --padY:10px;
+}
+[data-theme="dark"]{
+  color-scheme:dark;
+  --bg:#101317; --panel:#171b21; --ink:#e8ebef; --muted:#8b93a3; --line:#252b34;
+  --line-strong:#333b47; --chip:#1f242c;
+  --shadow:0 1px 2px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.35);
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font:13px/1.45 "Segoe UI",-apple-system,BlinkMacSystemFont,Roboto,Helvetica,Arial,sans-serif;
+  -webkit-font-smoothing:antialiased;display:flex;flex-direction:column;overflow:hidden}
+
+/* ---------- top bar ---------- */
+.topbar{display:flex;align-items:center;gap:10px;padding:10px 14px;background:var(--panel);
+  border-bottom:1px solid var(--line);flex:0 0 auto;flex-wrap:wrap}
+.brand{font-weight:650;font-size:14px;padding-right:6px;color:var(--muted);white-space:nowrap}
+#title{font-size:15px;font-weight:650;letter-spacing:-.01em;padding:4px 8px;border-radius:6px;
+  border:1px solid transparent;min-width:120px;outline:none}
+#title:hover{border-color:var(--line)}
+#title:focus{border-color:var(--accent);background:var(--bg)}
+.sep{width:1px;height:22px;background:var(--line);margin:0 2px}
+.spacer{flex:1}
+button,select,input[type=month],input[type=number],input[type=text]{
+  font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line-strong);
+  border-radius:7px;padding:5px 9px;cursor:pointer;transition:background .12s,border-color .12s}
+button:hover,select:hover{background:var(--chip)}
+button:active{transform:translateY(.5px)}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+button.primary:hover{filter:brightness(1.07)}
+input[type=number]{width:58px;cursor:text}
+label.field{display:inline-flex;align-items:center;gap:6px;color:var(--muted);white-space:nowrap}
+
+/* ---------- board ---------- */
+.workspace{flex:1;display:flex;min-height:0}
+.scroller{flex:1;overflow:auto;padding:16px 18px 60px}
+#board{background:var(--panel);border:1px solid var(--line);border-radius:12px;
+  box-shadow:var(--shadow);min-width:900px;overflow:hidden}
+.row{display:grid;grid-template-columns:var(--labelW) 1fr}
+.headwrap{position:sticky;top:0;z-index:5;background:var(--panel);border-bottom:1px solid var(--line-strong)}
+.corner{border-right:1px solid var(--line-strong);display:flex;align-items:flex-end;padding:6px 12px 8px;
+  font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.headcols{display:flex;flex-direction:column}
+.yearrow,.monthrow{display:grid}
+.yearrow > div{font-size:11px;font-weight:650;letter-spacing:.06em;color:var(--muted);
+  padding:6px 8px 4px;border-left:1px solid var(--line);text-align:center;text-transform:uppercase}
+.yearrow > div:first-child{border-left:none}
+.monthrow > div{font-size:12px;font-weight:600;padding:3px 4px 8px;text-align:center;
+  border-left:1px solid var(--line);color:var(--ink)}
+.monthrow > div:first-child{border-left:none}
+.monthrow > div.q{border-left-color:var(--line-strong)}
+.monthrow > div.now{color:var(--accent)}
+
+.lane{border-bottom:1px solid var(--line)}
+.lane:last-child{border-bottom:none}
+.lanelabel{border-right:1px solid var(--line-strong);padding:12px 34px 12px 12px;display:flex;
+  align-items:flex-start;gap:8px;position:relative}
+.dot{width:9px;height:9px;border-radius:3px;flex:0 0 auto;margin-top:4px;cursor:pointer}
+.lanename{font-weight:600;flex:1;outline:none;border-radius:5px;padding:1px 3px;margin:-1px -3px;
+  word-break:break-word;line-height:1.35}
+.lanename:focus{background:var(--bg);box-shadow:0 0 0 1px var(--accent)}
+.lanetools{position:absolute;right:5px;top:8px;display:none;flex-direction:column;gap:1px}
+.lanelabel:hover .lanetools{display:flex}
+.lanetools button{padding:0 5px;font-size:11px;line-height:1.6;border-radius:5px;color:var(--muted)}
+.track{position:relative}
+.track .gridline{position:absolute;top:0;bottom:0;width:1px;background:var(--line)}
+.track .gridline.q{background:var(--line-strong)}
+.track .nowline{position:absolute;top:0;bottom:0;width:0;border-left:2px dashed var(--accent);
+  opacity:.55;pointer-events:none;z-index:3}
+
+.item{position:absolute;height:var(--rowH);border-radius:7px;display:flex;align-items:center;
+  padding:0 10px;color:#fff;font-weight:600;font-size:12px;cursor:grab;user-select:none;
+  overflow:hidden;white-space:nowrap;z-index:2;box-shadow:0 1px 2px rgba(10,15,25,.18)}
+.item:active{cursor:grabbing}
+.item.sel{box-shadow:0 0 0 2px var(--panel),0 0 0 4px var(--accent)}
+.item .lbl{overflow:hidden;text-overflow:ellipsis}
+.item .h{position:absolute;top:0;bottom:0;width:9px;cursor:ew-resize;opacity:0;background:#000}
+.item .h.l{left:0} .item .h.r{right:0}
+.item:hover .h{opacity:.22}
+.item.ms{background:none !important;box-shadow:none;padding:0;color:var(--ink);overflow:visible}
+.item.ms .dia{width:15px;height:15px;flex:0 0 auto;transform:rotate(45deg);border-radius:3px;margin-left:-7px}
+.item.ms .lbl{padding-left:9px;font-size:12px}
+.item.ms.sel{box-shadow:none;outline:2px solid var(--accent);outline-offset:3px;border-radius:4px}
+.ghost{position:absolute;height:var(--rowH);border-radius:7px;border:2px dashed var(--accent);
+  background:color-mix(in srgb,var(--accent) 12%,transparent);pointer-events:none;z-index:4}
+.addlane{padding:9px 12px;border-top:1px solid var(--line);background:var(--bg)}
+.addlane button{border-style:dashed;color:var(--muted);width:100%;text-align:left}
+.hint{color:var(--muted);font-size:12px;padding:12px 2px 0;max-width:900px}
+
+/* ---------- inspector ---------- */
+#inspector{width:272px;flex:0 0 auto;border-left:1px solid var(--line);background:var(--panel);
+  padding:16px 16px 40px;overflow:auto}
+#inspector h3{margin:0 0 12px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.f{margin-bottom:12px;display:flex;flex-direction:column;gap:5px}
+.f > span{font-size:11px;color:var(--muted);font-weight:600}
+.f input,.f select{width:100%;cursor:text}
+.f select{cursor:pointer}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.swatches{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
+.sw{height:22px;border-radius:6px;cursor:pointer;border:2px solid transparent}
+.sw.on{border-color:var(--ink)}
+.seg{display:flex;border:1px solid var(--line-strong);border-radius:7px;overflow:hidden}
+.seg button{flex:1;border:none;border-radius:0;background:var(--panel)}
+.seg button.on{background:var(--accent);color:#fff}
+.empty{color:var(--muted);font-size:12px;line-height:1.7}
+.danger{color:#e5484d;width:100%}
+.danger:hover{background:#e5484d;color:#fff;border-color:#e5484d}
+kbd{background:var(--chip);border:1px solid var(--line-strong);border-bottom-width:2px;border-radius:4px;
+  padding:0 4px;font:11px/1.6 inherit}
+#toast{position:fixed;left:50%;bottom:26px;transform:translate(-50%,14px);background:#15181d;color:#fff;
+  padding:9px 16px;border-radius:9px;font-size:12.5px;opacity:0;pointer-events:none;transition:.2s;z-index:99}
+#toast.on{opacity:1;transform:translate(-50%,0)}
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <span class="brand">Roadmap</span>
+  <div id="title" contenteditable="plaintext-only" spellcheck="false"></div>
+  <div class="sep"></div>
+  <label class="field">Start <input type="month" id="startMonth"></label>
+  <label class="field">Months <input type="number" id="monthCount" min="3" max="36" step="1"></label>
+  <div class="sep"></div>
+  <button id="addLane">+ Lane</button>
+  <div class="spacer"></div>
+  <button id="btnCopy" title="Copy a PNG to the clipboard and paste straight into a slide">Copy image</button>
+  <button id="btnPng">PNG</button>
+  <button id="btnPptx" class="primary">PowerPoint</button>
+  <div class="sep"></div>
+  <button id="btnSave" title="Download this roadmap as a .json file">Save</button>
+  <button id="btnLoad" title="Open a .json roadmap">Open</button>
+  <button id="btnTheme" title="Toggle dark mode">&#9686;</button>
+  <input type="file" id="fileInput" accept=".json,application/json" hidden>
+</div>
+
+<div class="workspace">
+  <div class="scroller">
+    <div id="board"></div>
+    <div class="hint">Drag across empty space in a lane to create a bar &middot; drag a bar to move it &middot;
+      drag its edges to resize &middot; <kbd>Del</kbd> removes the selection &middot; everything autosaves in this browser.</div>
+    <div class="hint" id="offscreen"></div>
+  </div>
+  <aside id="inspector"></aside>
+</div>
+
+<div id="toast"></div>
+
+<!--PPTXGEN-->
+<script>
+"use strict";
+
+/* ============================ constants ============================ */
+const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const PALETTE = ["#3b82f6","#8b5cf6","#ec4899","#f43f5e","#f59e0b","#10b981",
+                 "#14b8a6","#0ea5e9","#6366f1","#84cc16","#f97316","#64748b"];
+const GEO = { width:1280, labelW:200, headH:56, rowH:34, rowGap:8, padY:10, titleH:44 };
+const STORE = "roadmapBuilder.v1";
+
+/* ============================ state ============================ */
+let state = load() || sample();
+let sel = null;                       // selected item id
+const HAS_DOM = typeof document !== "undefined";
+let theme = (HAS_DOM && localStorage.getItem(STORE + ".theme")) || "light";
+
+function uid(){ return Math.random().toString(36).slice(2,9); }
+
+function sample(){
+  const now = new Date();
+  const o = now.getFullYear() * 12 + now.getMonth();   // items carry absolute months
+  return {
+    title: "Product Roadmap",
+    startY: now.getFullYear(), startM: now.getMonth(),
+    months: 12,
+    lanes: [
+      { id:"l1", name:"Core Platform",     color:"#3b82f6" },
+      { id:"l2", name:"Growth & Onboarding", color:"#10b981" },
+      { id:"l3", name:"Enterprise",        color:"#8b5cf6" },
+      { id:"l4", name:"Data & Insights",   color:"#f59e0b" }
+    ],
+    items: [
+      { id:uid(), lane:"l1", start:o+0, span:3, label:"Billing rewrite",        color:"#3b82f6", type:"bar" },
+      { id:uid(), lane:"l1", start:o+3, span:4, label:"Multi-region rollout",   color:"#6366f1", type:"bar" },
+      { id:uid(), lane:"l1", start:o+8, span:1, label:"v3 GA",                  color:"#3b82f6", type:"milestone" },
+      { id:uid(), lane:"l2", start:o+1, span:2, label:"New signup flow",        color:"#10b981", type:"bar" },
+      { id:uid(), lane:"l2", start:o+2, span:4, label:"In-product guides",      color:"#14b8a6", type:"bar" },
+      { id:uid(), lane:"l3", start:o+2, span:5, label:"SSO + SCIM",             color:"#8b5cf6", type:"bar" },
+      { id:uid(), lane:"l3", start:o+7, span:4, label:"Audit log & retention",  color:"#ec4899", type:"bar" },
+      { id:uid(), lane:"l4", start:o+4, span:3, label:"Usage warehouse",        color:"#f59e0b", type:"bar" },
+      { id:uid(), lane:"l4", start:o+7, span:5, label:"Customer dashboards",    color:"#f97316", type:"bar" }
+    ]
+  };
+}
+
+function save(){
+  try { localStorage.setItem(STORE, JSON.stringify(state)); } catch(e){}
+}
+function load(){
+  try {
+    const raw = localStorage.getItem(STORE);
+    if(!raw) return null;
+    const s = JSON.parse(raw);
+    return (s && Array.isArray(s.lanes) && Array.isArray(s.items)) ? s : null;
+  } catch(e){ return null; }
+}
+
+/* ============================ helpers ============================ */
+const clamp = (v,a,b) => Math.max(a, Math.min(b, v));
+
+/* Items store absolute calendar months (year*12 + monthIndex), so changing the
+   window's start or length only changes what you see, never the plan itself. */
+function origin(){ return state.startY * 12 + state.startM; }
+function col(it){ return it.start - origin(); }               // column of an item's first month
+function visible(it){ return col(it) < state.months && itemEnd(it) > origin(); }
+
+function monthAt(i){
+  const m = state.startM + i, y = state.startY + Math.floor(m/12);
+  return { y, m: ((m % 12) + 12) % 12 };
+}
+function laneOf(id){ return state.lanes.find(l => l.id === id); }
+function itemOf(id){ return state.items.find(i => i.id === id); }
+function itemEnd(it){ return it.start + (it.type === "milestone" ? 1 : it.span); }
+
+/** Space an item claims when stacking — a milestone also needs room for the label
+    that hangs off the right of its diamond. */
+function footprint(it){
+  if(it.type !== "milestone") return it.start + it.span;
+  return it.start + Math.min(3, 1 + Math.ceil((it.label || "").length / 12));
+}
+
+/** Assign each item a stacking row inside its lane; returns rows-per-lane map. */
+function packRows(){
+  const rows = {};
+  for(const lane of state.lanes){
+    const list = state.items.filter(i => i.lane === lane.id && visible(i))
+                            .sort((a,b) => a.start - b.start || itemEnd(a) - itemEnd(b));
+    const used = [];
+    for(const it of list){
+      const s = it.start, e = footprint(it);
+      let r = 0;
+      while(true){
+        if(!used[r]) used[r] = [];
+        if(used[r].every(o => o.e <= s || o.s >= e)){ used[r].push({s,e}); it._row = r; break; }
+        r++;
+      }
+    }
+    rows[lane.id] = Math.max(1, used.length);
+  }
+  return rows;
+}
+
+function laneHeight(nRows){ return nRows * GEO.rowH + (nRows - 1) * GEO.rowGap + GEO.padY * 2; }
+
+/** Contrasting text colour for a background hex. */
+function ink(hex){
+  const c = hex.replace("#","");
+  const r = parseInt(c.slice(0,2),16), g = parseInt(c.slice(2,4),16), b = parseInt(c.slice(4,6),16);
+  return (0.299*r + 0.587*g + 0.114*b) > 165 ? "#15181d" : "#ffffff";
+}
+
+/** Fractional column position of today, or null if outside the window. */
+function todayPos(){
+  const d = new Date();
+  const idx = (d.getFullYear() - state.startY) * 12 + (d.getMonth() - state.startM);
+  const frac = (d.getDate() - 1) / new Date(d.getFullYear(), d.getMonth()+1, 0).getDate();
+  const pos = idx + frac;
+  return (pos >= 0 && pos <= state.months) ? pos : null;
+}
+
+function toast(msg){
+  const t = HAS_DOM && document.getElementById("toast");
+  if(!t) return;
+  t.textContent = msg; t.classList.add("on");
+  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove("on"), 2200);
+}
+
+/* ============================ render ============================ */
+const board = HAS_DOM ? document.getElementById("board") : null;
+
+function render(){
+  if(!board) return;
+  const rows = packRows();
+  const n = state.months;
+  const cols = `repeat(${n},1fr)`;
+  board.innerHTML = "";
+
+  /* --- header --- */
+  const head = el("div","row headwrap");
+  const corner = el("div","corner"); corner.textContent = "Swim lane";
+  const cols2 = el("div","headcols");
+
+  const yearRow = el("div","yearrow"); yearRow.style.gridTemplateColumns = cols;
+  let i = 0;
+  while(i < n){
+    const { y } = monthAt(i);
+    let span = 0;
+    while(i + span < n && monthAt(i + span).y === y) span++;
+    const c = el("div"); c.textContent = y; c.style.gridColumn = `span ${span}`;
+    yearRow.appendChild(c); i += span;
+  }
+
+  const monthRow = el("div","monthrow"); monthRow.style.gridTemplateColumns = cols;
+  const nowIdx = todayPos();
+  for(let k = 0; k < n; k++){
+    const { m } = monthAt(k);
+    const c = el("div"); c.textContent = MONTHS[m];
+    if(m % 3 === 0) c.classList.add("q");
+    if(nowIdx !== null && Math.floor(nowIdx) === k) c.classList.add("now");
+    monthRow.appendChild(c);
+  }
+  cols2.append(yearRow, monthRow);
+  head.append(corner, cols2);
+  board.appendChild(head);
+
+  /* --- lanes --- */
+  for(const lane of state.lanes){
+    const row = el("div","row lane"); row.dataset.lane = lane.id;
+
+    const label = el("div","lanelabel");
+    const dot = el("div","dot"); dot.style.background = lane.color;
+    dot.title = "Change lane colour";
+    dot.onclick = () => {
+      lane.color = PALETTE[(PALETTE.indexOf(lane.color) + 1) % PALETTE.length];
+      commit();
+    };
+    const name = el("div","lanename"); name.contentEditable = "plaintext-only";
+    name.spellcheck = false; name.textContent = lane.name;
+    name.onblur = () => { lane.name = name.textContent.trim() || "Untitled lane"; save(); };
+    name.onkeydown = e => { if(e.key === "Enter"){ e.preventDefault(); name.blur(); } };
+
+    const tools = el("div","lanetools");
+    tools.append(
+      mkBtn("↑", "Move lane up",   () => moveLane(lane.id, -1)),
+      mkBtn("↓", "Move lane down", () => moveLane(lane.id,  1)),
+      mkBtn("×", "Delete lane",    () => delLane(lane.id))
+    );
+    label.append(dot, name, tools);
+
+    const track = el("div","track");
+    track.dataset.lane = lane.id;
+    track.style.height = laneHeight(rows[lane.id]) + "px";
+
+    for(let k = 1; k < n; k++){
+      const g = el("div","gridline");
+      if(monthAt(k).m % 3 === 0) g.classList.add("q");
+      g.style.left = `calc(${k} * 100% / ${n})`;
+      track.appendChild(g);
+    }
+    if(nowIdx !== null){
+      const nl = el("div","nowline");
+      nl.style.left = `calc(${nowIdx} * 100% / ${n})`;
+      track.appendChild(nl);
+    }
+
+    for(const it of state.items.filter(x => x.lane === lane.id && visible(x))) track.appendChild(itemEl(it, n));
+
+    track.addEventListener("pointerdown", e => startCreate(e, track, lane.id, n));
+    row.append(label, track);
+    board.appendChild(row);
+  }
+
+  const add = el("div","addlane");
+  add.appendChild(mkBtn("+  Add swim lane", "", addLane));
+  board.appendChild(add);
+
+  const off = state.items.filter(i => !visible(i)).length;
+  const note = document.getElementById("offscreen");
+  if(note) note.textContent = off
+    ? `${off} item${off > 1 ? "s" : ""} sit outside this window — widen the range or change the start month to see ${off > 1 ? "them" : "it"}.`
+    : "";
+
+  document.getElementById("title").textContent = state.title;
+  document.getElementById("monthCount").value = state.months;
+  document.getElementById("startMonth").value =
+    state.startY + "-" + String(state.startM + 1).padStart(2,"0");
+  renderInspector();
+}
+
+function itemEl(it, n){
+  const d = el("div","item" + (it.type === "milestone" ? " ms" : "") + (sel === it.id ? " sel" : ""));
+  d.dataset.id = it.id;
+  d.style.top = (GEO.padY + it._row * (GEO.rowH + GEO.rowGap)) + "px";
+  const c0 = Math.max(0, col(it)), c1 = Math.min(n, col(it) + it.span);
+  d.style.left = `calc(${c0} * 100% / ${n})`;
+
+  if(it.type === "milestone"){
+    d.style.width = "auto";
+    const dia = el("div","dia"); dia.style.background = it.color;
+    const lbl = el("div","lbl"); lbl.textContent = it.label;
+    d.append(dia, lbl);
+  } else {
+    // a bar running past either edge of the window is cut square there
+    const clipL = col(it) < 0, clipR = col(it) + it.span > n;
+    const ml = clipL ? 0 : 3, mr = clipR ? 0 : 3;
+    d.style.width = `calc(${c1 - c0} * 100% / ${n} - ${ml + mr}px)`;
+    d.style.marginLeft = ml + "px";
+    if(clipL) d.style.borderTopLeftRadius = d.style.borderBottomLeftRadius = "0";
+    if(clipR) d.style.borderTopRightRadius = d.style.borderBottomRightRadius = "0";
+    d.style.background = it.color;
+    d.style.color = ink(it.color);
+    const lbl = el("div","lbl"); lbl.textContent = it.label;
+    const hl = el("div","h l"); hl.dataset.edge = "l";
+    const hr = el("div","h r"); hr.dataset.edge = "r";
+    d.append(lbl, hl, hr);
+  }
+  d.addEventListener("pointerdown", e => startDrag(e, it, n));
+  return d;
+}
+
+function el(tag, cls){ const d = document.createElement(tag === "div" ? "div" : tag); if(cls) d.className = cls; return d; }
+function mkBtn(text, title, fn){
+  const b = document.createElement("button");
+  b.textContent = text; if(title) b.title = title; b.onclick = fn; return b;
+}
+function commit(){ save(); render(); }
+
+/* ============================ interaction ============================ */
+function startDrag(e, it, n){
+  if(e.button !== 0) return;
+  e.stopPropagation();
+  sel = it.id; renderSelection();
+  const track = e.currentTarget.parentElement;
+  const colW = track.clientWidth / n;
+  const edge = e.target.dataset.edge || null;
+  const x0 = e.clientX, s0 = it.start, sp0 = it.span;
+  let moved = false;
+
+  const onMove = ev => {
+    const dm = Math.round((ev.clientX - x0) / colW);
+    if(dm !== 0) moved = true;
+    const first = origin(), last = origin() + state.months;   // window, in absolute months
+    if(edge === "l"){
+      const ns = clamp(s0 + dm, first, s0 + sp0 - 1);
+      it.start = ns; it.span = sp0 + (s0 - ns);
+    } else if(edge === "r"){
+      it.span = clamp(sp0 + dm, 1, last - it.start);
+    } else {
+      it.start = clamp(s0 + dm, first, last - (it.type === "milestone" ? 1 : it.span));
+    }
+    live(it, n);
+  };
+  // listen on the window: the pointer spends the whole drag outside the bar
+  const onUp = () => {
+    window.removeEventListener("pointermove", onMove);
+    window.removeEventListener("pointerup", onUp);
+    if(moved) commit(); else { save(); render(); }
+  };
+  window.addEventListener("pointermove", onMove);
+  window.addEventListener("pointerup", onUp);
+}
+
+/** Cheap position update while dragging (no full re-render). */
+function live(it, n){
+  const node = document.querySelector(`.item[data-id="${it.id}"]`);
+  if(!node) return;
+  node.style.left = `calc(${col(it)} * 100% / ${n})`;
+  if(it.type !== "milestone") node.style.width = `calc(${it.span} * 100% / ${n} - 6px)`;
+}
+
+function startCreate(e, track, laneId, n){
+  if(e.button !== 0 || e.target.closest(".item")) return;
+  const rect = track.getBoundingClientRect();
+  const colW = rect.width / n;
+  const a = clamp(Math.floor((e.clientX - rect.left) / colW), 0, n - 1);
+  const ghost = el("div","ghost");
+  ghost.style.top = (GEO.padY + Math.floor((e.clientY - rect.top - GEO.padY) / (GEO.rowH + GEO.rowGap)) * (GEO.rowH + GEO.rowGap)) + "px";
+  track.appendChild(ghost);
+  let b = a;
+  const paint = () => {
+    const s = Math.min(a,b), sp = Math.abs(b - a) + 1;
+    ghost.style.left = `calc(${s} * 100% / ${n} + 3px)`;
+    ghost.style.width = `calc(${sp} * 100% / ${n} - 6px)`;
+  };
+  paint();
+  const onMove = ev => { b = clamp(Math.floor((ev.clientX - rect.left) / colW), 0, n - 1); paint(); };
+  const onUp = () => {
+    window.removeEventListener("pointermove", onMove);
+    window.removeEventListener("pointerup", onUp);
+    ghost.remove();
+    const lane = laneOf(laneId);
+    const it = { id:uid(), lane:laneId, start:origin() + Math.min(a,b), span:Math.abs(b - a) + 1,
+                 label:"New item", color:lane.color, type:"bar" };
+    state.items.push(it);
+    sel = it.id;
+    commit();
+    const input = document.getElementById("insLabel");
+    if(input){ input.focus(); input.select(); }
+  };
+  window.addEventListener("pointermove", onMove);
+  window.addEventListener("pointerup", onUp);
+}
+
+function renderSelection(){
+  document.querySelectorAll(".item").forEach(n => n.classList.toggle("sel", n.dataset.id === sel));
+  renderInspector();
+}
+
+if(HAS_DOM){
+document.addEventListener("pointerdown", e => {
+  if(!e.target.closest(".item") && !e.target.closest("#inspector") && !e.target.closest(".topbar")){
+    if(sel){ sel = null; renderSelection(); }
+  }
+});
+document.addEventListener("keydown", e => {
+  const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || e.target.isContentEditable;
+  if(typing) return;
+  if((e.key === "Delete" || e.key === "Backspace") && sel){
+    e.preventDefault();
+    state.items = state.items.filter(i => i.id !== sel); sel = null; commit();
+  }
+  if(e.key === "Escape" && sel){ sel = null; renderSelection(); }
+});
+}
+
+/* ============================ lanes ============================ */
+function addLane(){
+  const color = PALETTE[state.lanes.length % PALETTE.length];
+  state.lanes.push({ id:uid(), name:"New lane", color });
+  commit();
+  const names = document.querySelectorAll(".lanename");
+  const last = names[names.length - 1];
+  if(last){ last.focus(); document.execCommand("selectAll", false, null); }
+}
+function moveLane(id, dir){
+  const i = state.lanes.findIndex(l => l.id === id), j = i + dir;
+  if(j < 0 || j >= state.lanes.length) return;
+  [state.lanes[i], state.lanes[j]] = [state.lanes[j], state.lanes[i]];
+  commit();
+}
+function delLane(id){
+  const lane = laneOf(id);
+  const count = state.items.filter(i => i.lane === id).length;
+  if(count && !confirm(`Delete "${lane.name}" and its ${count} item${count>1?"s":""}?`)) return;
+  state.lanes = state.lanes.filter(l => l.id !== id);
+  state.items = state.items.filter(i => i.lane !== id);
+  commit();
+}
+
+/* ============================ inspector ============================ */
+function renderInspector(){
+  const box = document.getElementById("inspector");
+  const it = sel ? itemOf(sel) : null;
+  box.innerHTML = "";
+  const h = document.createElement("h3");
+  h.textContent = it ? "Item" : "Nothing selected";
+  box.appendChild(h);
+
+  if(!it){
+    const p = el("div","empty");
+    p.innerHTML = "Click a bar to edit it.<br><br>Drag across an empty stretch of a lane to create one. " +
+                  "Bars stack automatically when they overlap in the same lane.";
+    box.appendChild(p);
+    return;
+  }
+
+  box.appendChild(field("Label", (() => {
+    const i = document.createElement("input");
+    i.type = "text"; i.id = "insLabel"; i.value = it.label;
+    i.oninput = () => { it.label = i.value; save();
+      const n = document.querySelector(`.item[data-id="${it.id}"] .lbl`); if(n) n.textContent = i.value; };
+    // reflow stacking once the edit settles (a longer label can need more room)
+    i.onchange = () => { commit(); const f = document.getElementById("insLabel"); if(f) f.focus(); };
+    return i;
+  })()));
+
+  box.appendChild(field("Lane", (() => {
+    const s = document.createElement("select");
+    state.lanes.forEach(l => s.add(new Option(l.name, l.id, false, l.id === it.lane)));
+    s.onchange = () => { it.lane = s.value; commit(); };
+    return s;
+  })()));
+
+  const two = el("div","two");
+  two.appendChild(field("Start", monthSelect(it.start, v => {
+    const end = itemEnd(it);
+    it.start = v;
+    if(it.type === "bar") it.span = Math.max(1, Math.min(end - v, origin() + state.months - v));
+    commit();
+  })));
+  two.appendChild(field(it.type === "milestone" ? " " : "End", (() => {
+    if(it.type === "milestone"){ const d = el("div","empty"); d.textContent = "—"; return d; }
+    return monthSelect(itemEnd(it) - 1, v => { it.span = Math.max(1, v - it.start + 1); commit(); });
+  })()));
+  box.appendChild(two);
+
+  box.appendChild(field("Type", (() => {
+    const seg = el("div","seg");
+    seg.append(
+      segBtn("Bar", it.type === "bar", () => { it.type = "bar"; it.span = it.span || 2; commit(); }),
+      segBtn("Milestone", it.type === "milestone", () => { it.type = "milestone"; commit(); })
+    );
+    return seg;
+  })()));
+
+  box.appendChild(field("Colour", (() => {
+    const g = el("div","swatches");
+    PALETTE.forEach(c => {
+      const s = el("div","sw" + (c.toLowerCase() === (it.color||"").toLowerCase() ? " on" : ""));
+      s.style.background = c;
+      s.onclick = () => { it.color = c; commit(); };
+      g.appendChild(s);
+    });
+    return g;
+  })()));
+
+  const del = document.createElement("button");
+  del.className = "danger"; del.textContent = "Delete item";
+  del.onclick = () => { state.items = state.items.filter(i => i.id !== it.id); sel = null; commit(); };
+  box.appendChild(del);
+}
+
+function field(labelText, node){
+  const f = el("div","f");
+  const s = document.createElement("span"); s.textContent = labelText;
+  f.append(s, node); return f;
+}
+function segBtn(text, on, fn){
+  const b = document.createElement("button");
+  b.textContent = text; if(on) b.className = "on"; b.onclick = fn; return b;
+}
+function monthLabel(abs){
+  const y = Math.floor(abs / 12), m = abs - y * 12;
+  return MONTHS[m] + " " + String(y).slice(2);
+}
+
+/** Select over the visible window; values are absolute months. An item that runs
+    past the window keeps its own month as an extra option. */
+function monthSelect(value, fn){
+  const s = document.createElement("select");
+  if(value < origin()) s.add(new Option(monthLabel(value), value, false, true));
+  for(let k = 0; k < state.months; k++){
+    const abs = origin() + k;
+    s.add(new Option(monthLabel(abs), abs, false, abs === value));
+  }
+  if(value >= origin() + state.months) s.add(new Option(monthLabel(value), value, false, true));
+  s.onchange = () => fn(parseInt(s.value, 10));
+  return s;
+}
+
+/* ============================ geometry for export ============================ */
+function layout(){
+  const rows = packRows();
+  const n = state.months;
+  const colW = (GEO.width - GEO.labelW) / n;
+  const L = { width:GEO.width, labelW:GEO.labelW, colW, n,
+              titleH:GEO.titleH, headH:GEO.headH, title:state.title,
+              months:[], years:[], lanes:[], items:[], now:null };
+
+  for(let k = 0; k < n; k++){
+    const { y, m } = monthAt(k);
+    L.months.push({ k, label:MONTHS[m], quarter:(m % 3 === 0),
+                    x:GEO.labelW + k * colW, w:colW, y });
+  }
+  let i = 0;
+  while(i < n){
+    const y = monthAt(i).y; let span = 0;
+    while(i + span < n && monthAt(i + span).y === y) span++;
+    L.years.push({ label:String(y), x:GEO.labelW + i * colW, w:span * colW });
+    i += span;
+  }
+
+  let cursor = GEO.titleH + GEO.headH;
+  for(const lane of state.lanes){
+    const h = laneHeight(rows[lane.id]);
+    L.lanes.push({ id:lane.id, name:lane.name, color:lane.color, y:cursor, h });
+    for(const it of state.items.filter(x => x.lane === lane.id && visible(x))){
+      const top = cursor + GEO.padY + it._row * (GEO.rowH + GEO.rowGap);
+      const c0 = Math.max(0, col(it)), c1 = Math.min(n, col(it) + it.span);
+      const clipL = col(it) < 0, clipR = col(it) + it.span > n;
+      const ml = clipL ? 0 : 3, mr = clipR ? 0 : 3;
+      L.items.push({
+        type:it.type, label:it.label, color:it.color, clipL, clipR,
+        x:GEO.labelW + c0 * colW + ml,
+        w:Math.max(10, (it.type === "milestone" ? 1 : c1 - c0) * colW - ml - mr),
+        y:top, h:GEO.rowH, cx:GEO.labelW + col(it) * colW
+      });
+    }
+    cursor += h;
+  }
+  L.height = cursor;
+  const t = todayPos();
+  if(t !== null) L.now = GEO.labelW + t * colW;
+  return L;
+}
+
+/* ============================ PNG ============================ */
+function drawCanvas(scale){
+  const L = layout();
+  const c = document.createElement("canvas");
+  c.width = Math.round(L.width * scale);
+  c.height = Math.round(L.height * scale);
+  const x = c.getContext("2d");
+  x.scale(scale, scale);
+  const F = '"Segoe UI",Arial,Helvetica,sans-serif';
+
+  x.fillStyle = "#ffffff"; x.fillRect(0, 0, L.width, L.height);
+
+  // title
+  x.fillStyle = "#15181d"; x.font = "600 20px " + F; x.textBaseline = "alphabetic";
+  x.fillText(L.title, 14, 30);
+
+  // header band
+  x.fillStyle = "#fafbfc"; x.fillRect(0, L.titleH, L.width, L.headH);
+  x.textAlign = "center";
+  for(const yr of L.years){
+    x.fillStyle = "#697080"; x.font = "600 11px " + F;
+    x.fillText(yr.label.toUpperCase(), yr.x + yr.w/2, L.titleH + 18);
+  }
+  for(const m of L.months){
+    x.fillStyle = "#15181d"; x.font = "600 12px " + F;
+    x.fillText(m.label, m.x + m.w/2, L.titleH + 42);
+  }
+  x.textAlign = "left";
+
+  // grid
+  for(const m of L.months){
+    if(m.k === 0) continue;
+    x.strokeStyle = m.quarter ? "#c9cfd8" : "#e8ebef";
+    x.lineWidth = 1;
+    x.beginPath(); x.moveTo(Math.round(m.x)+.5, L.titleH); x.lineTo(Math.round(m.x)+.5, L.height); x.stroke();
+  }
+  // lane rows
+  for(const lane of L.lanes){
+    x.strokeStyle = "#dfe3e8"; x.lineWidth = 1;
+    x.beginPath(); x.moveTo(0, Math.round(lane.y)+.5); x.lineTo(L.width, Math.round(lane.y)+.5); x.stroke();
+    x.fillStyle = lane.color; roundRect(x, 13, lane.y + 18, 9, 9, 2.5); x.fill();
+    x.fillStyle = "#15181d"; x.font = "600 13px " + F;
+    wrapText(x, lane.name, 30, lane.y + 26, L.labelW - 42, 17);
+  }
+  // separator + outer border
+  x.strokeStyle = "#c9cfd8"; x.lineWidth = 1;
+  x.beginPath(); x.moveTo(L.labelW + .5, L.titleH); x.lineTo(L.labelW + .5, L.height); x.stroke();
+  x.beginPath(); x.moveTo(0, L.titleH + L.headH + .5); x.lineTo(L.width, L.titleH + L.headH + .5); x.stroke();
+
+  if(L.now !== null){
+    x.save(); x.strokeStyle = "#3b6cf6"; x.globalAlpha = .55; x.lineWidth = 2; x.setLineDash([5,4]);
+    x.beginPath(); x.moveTo(L.now, L.titleH + L.headH); x.lineTo(L.now, L.height); x.stroke(); x.restore();
+  }
+
+  // items
+  for(const it of L.items){
+    if(it.type === "milestone"){
+      x.save();
+      x.translate(it.cx, it.y + it.h/2); x.rotate(Math.PI/4);
+      x.fillStyle = it.color; roundRect(x, -7.5, -7.5, 15, 15, 3); x.fill();
+      x.restore();
+      x.fillStyle = "#15181d"; x.font = "600 12px " + F; x.textBaseline = "middle";
+      x.fillText(it.label, it.cx + 13, it.y + it.h/2);
+      x.textBaseline = "alphabetic";
+    } else {
+      const rl = it.clipL ? 0 : 7, rr = it.clipR ? 0 : 7;
+      x.fillStyle = it.color; roundRect(x, it.x, it.y, it.w, it.h, [rl, rr, rr, rl]); x.fill();
+      x.fillStyle = ink(it.color); x.font = "600 12px " + F; x.textBaseline = "middle";
+      x.save(); x.beginPath(); x.rect(it.x, it.y, it.w, it.h); x.clip();
+      x.fillText(ellipsis(x, it.label, it.w - 18), it.x + 10, it.y + it.h/2 + .5);
+      x.restore(); x.textBaseline = "alphabetic";
+    }
+  }
+  return c;
+}
+
+/** r is a radius, or [topLeft, topRight, bottomRight, bottomLeft]. */
+function roundRect(x, px, py, w, h, r){
+  const cap = v => Math.max(0, Math.min(v, w/2, h/2));
+  r = Array.isArray(r) ? r.map(cap) : cap(r);
+  x.beginPath();
+  if(x.roundRect) x.roundRect(px, py, w, h, r);
+  else {
+    r = Array.isArray(r) ? Math.max(...r) : r;
+    x.moveTo(px+r,py); x.lineTo(px+w-r,py); x.quadraticCurveTo(px+w,py,px+w,py+r);
+    x.lineTo(px+w,py+h-r); x.quadraticCurveTo(px+w,py+h,px+w-r,py+h);
+    x.lineTo(px+r,py+h); x.quadraticCurveTo(px,py+h,px,py+h-r);
+    x.lineTo(px,py+r); x.quadraticCurveTo(px,py,px+r,py); x.closePath();
+  }
+}
+function ellipsis(x, text, max){
+  if(x.measureText(text).width <= max) return text;
+  let t = text;
+  while(t.length > 1 && x.measureText(t + "…").width > max) t = t.slice(0, -1);
+  return t + "…";
+}
+function wrapText(x, text, px, py, max, lh){
+  const words = String(text).split(/\s+/);
+  let line = "", y = py, lines = 0;
+  for(const w of words){
+    const test = line ? line + " " + w : w;
+    if(x.measureText(test).width > max && line){
+      if(lines === 1){ x.fillText(ellipsis(x, test, max), px, y); return; }
+      x.fillText(line, px, y); line = w; y += lh; lines++;
+    } else line = test;
+  }
+  x.fillText(line, px, y);
+}
+
+function filename(ext){
+  return (state.title || "roadmap").replace(/[^\w\s-]/g,"").trim().replace(/\s+/g,"-").toLowerCase() + "." + ext;
+}
+function download(blob, name){
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+function exportPng(){
+  drawCanvas(3).toBlob(b => { download(b, filename("png")); toast("PNG downloaded"); }, "image/png");
+}
+async function copyPng(){
+  try {
+    const blob = await new Promise(r => drawCanvas(3).toBlob(r, "image/png"));
+    await navigator.clipboard.write([ new ClipboardItem({ "image/png": blob }) ]);
+    toast("Image copied — paste into your slide");
+  } catch(e){
+    toast("Clipboard blocked here — use the PNG button");
+  }
+}
+
+/* ============================ PPTX ============================ */
+function exportPptx(){
+  if(typeof PptxGenJS === "undefined"){
+    toast("PowerPoint export is unavailable in this copy of the file");
+    return;
+  }
+  const L = layout();
+  const pptx = new PptxGenJS();
+  pptx.layout = "LAYOUT_WIDE";                     // 13.333 x 7.5 in
+  const SW = 13.333, SH = 7.5, M = 0.42;
+  const usableW = SW - M*2, usableH = SH - 0.55 - M;
+  const s = Math.min(usableW / L.width, usableH / (L.height - L.titleH));
+  const X0 = M + (usableW - L.width * s) / 2;
+  const top = 0.95;                                 // below the title
+  const slack = (SH - M - top) - (L.height - L.titleH) * s;
+  const Y0 = top + Math.min(0.9, Math.max(0, slack / 2));   // nudge toward centre
+  const px = v => X0 + v * s;                       // board x -> inches
+  const py = v => Y0 + (v - L.titleH) * s;          // board y -> inches
+  const hx = h => (h || "#000000").replace("#","").toUpperCase();
+
+  const slide = pptx.addSlide();
+  slide.background = { color:"FFFFFF" };
+  slide.addText(L.title, { x:M, y:0.28, w:usableW, h:0.45, fontSize:22, bold:true,
+                           color:"15181D", fontFace:"Segoe UI" });
+
+  // header band
+  slide.addShape(pptx.ShapeType.rect, { x:px(0), y:py(L.titleH), w:L.width*s, h:L.headH*s,
+                                        fill:{ color:"FAFBFC" }, line:{ type:"none" } });
+  L.years.forEach(yr => slide.addText(yr.label, {
+    x:px(yr.x), y:py(L.titleH)+0.02, w:yr.w*s, h:0.20, fontSize:9, bold:true, color:"697080",
+    align:"center", fontFace:"Segoe UI", margin:0 }));
+  L.months.forEach(m => slide.addText(m.label, {
+    x:px(m.x), y:py(L.titleH)+0.22, w:m.w*s, h:0.22, fontSize:10, bold:true, color:"15181D",
+    align:"center", fontFace:"Segoe UI", margin:0 }));
+
+  // grid lines
+  L.months.forEach(m => {
+    if(m.k === 0) return;
+    slide.addShape(pptx.ShapeType.line, { x:px(m.x), y:py(L.titleH), w:0, h:(L.height-L.titleH)*s,
+      line:{ color: m.quarter ? "C9CFD8" : "E8EBEF", width:0.75 } });
+  });
+  slide.addShape(pptx.ShapeType.line, { x:px(L.labelW), y:py(L.titleH), w:0, h:(L.height-L.titleH)*s,
+    line:{ color:"C9CFD8", width:1 } });
+  slide.addShape(pptx.ShapeType.line, { x:px(0), y:py(L.titleH+L.headH), w:L.width*s, h:0,
+    line:{ color:"C9CFD8", width:1 } });
+
+  // lanes
+  L.lanes.forEach(lane => {
+    slide.addShape(pptx.ShapeType.line, { x:px(0), y:py(lane.y), w:L.width*s, h:0,
+      line:{ color:"DFE3E8", width:0.75 } });
+    slide.addShape(pptx.ShapeType.rect, { x:px(13), y:py(lane.y+17), w:9*s, h:9*s,
+      fill:{ color:hx(lane.color) }, line:{ type:"none" } });
+    slide.addText(lane.name, { x:px(29), y:py(lane.y+12), w:(L.labelW-40)*s, h:lane.h*s-0.2,
+      fontSize:10.5, bold:true, color:"15181D", fontFace:"Segoe UI", valign:"top", margin:0, wrap:true });
+  });
+
+  if(L.now !== null){
+    slide.addShape(pptx.ShapeType.line, { x:px(L.now), y:py(L.titleH+L.headH), w:0,
+      h:(L.height-L.titleH-L.headH)*s, line:{ color:"3B6CF6", width:1.25, dashType:"dash" } });
+  }
+
+  // items
+  L.items.forEach(it => {
+    if(it.type === "milestone"){
+      slide.addShape(pptx.ShapeType.diamond, { x:px(it.cx)-7*s, y:py(it.y+it.h/2)-7*s, w:14*s, h:14*s,
+        fill:{ color:hx(it.color) }, line:{ type:"none" } });
+      slide.addText(it.label, { x:px(it.cx)+9*s, y:py(it.y), w:1.6, h:it.h*s, fontSize:9.5, bold:true,
+        color:"15181D", fontFace:"Segoe UI", valign:"middle", margin:0 });
+    } else {
+      slide.addText(it.label, {
+        shape: pptx.ShapeType.roundRect, rectRadius:0.06,
+        x:px(it.x), y:py(it.y), w:it.w*s, h:it.h*s,
+        fill:{ color:hx(it.color) }, line:{ type:"none" },
+        fontSize:9.5, bold:true, color:hx(ink(it.color)), fontFace:"Segoe UI",
+        align:"left", valign:"middle", margin:[0,4,0,7], shrinkText:true });
+    }
+  });
+
+  pptx.writeFile({ fileName: filename("pptx") })
+      .then(() => toast("PowerPoint downloaded — shapes stay editable"))
+      .catch(() => toast("Export failed"));
+}
+
+/* ============================ toolbar wiring ============================ */
+if(HAS_DOM){
+document.getElementById("title").addEventListener("blur", e => {
+  state.title = e.target.textContent.trim() || "Product Roadmap"; save();
+});
+document.getElementById("title").addEventListener("keydown", e => {
+  if(e.key === "Enter"){ e.preventDefault(); e.target.blur(); }
+});
+document.getElementById("startMonth").onchange = e => {
+  const v = e.target.value; if(!v) return;
+  const [y, m] = v.split("-").map(Number);
+  state.startY = y; state.startM = m - 1; commit();
+};
+document.getElementById("monthCount").onchange = e => {
+  // widening or narrowing the window only changes what is shown; items are untouched
+  state.months = clamp(parseInt(e.target.value, 10) || 12, 3, 36);
+  commit();
+};
+document.getElementById("addLane").onclick = addLane;
+document.getElementById("btnPng").onclick = exportPng;
+document.getElementById("btnCopy").onclick = copyPng;
+document.getElementById("btnPptx").onclick = exportPptx;
+document.getElementById("btnSave").onclick = () => {
+  download(new Blob([JSON.stringify(state, null, 2)], { type:"application/json" }), filename("json"));
+  toast("Saved to your downloads");
+};
+document.getElementById("btnLoad").onclick = () => document.getElementById("fileInput").click();
+document.getElementById("fileInput").onchange = e => {
+  const f = e.target.files[0]; if(!f) return;
+  const r = new FileReader();
+  r.onload = () => {
+    try {
+      const s = JSON.parse(r.result);
+      if(!s.lanes || !s.items) throw new Error("bad file");
+      state = s; sel = null; commit(); toast("Roadmap loaded");
+    } catch(err){ toast("That file is not a roadmap"); }
+  };
+  r.readAsText(f);
+  e.target.value = "";
+};
+document.getElementById("btnTheme").onclick = () => {
+  theme = theme === "dark" ? "light" : "dark";
+  localStorage.setItem(STORE + ".theme", theme);
+  document.documentElement.dataset.theme = theme;
+};
+
+document.documentElement.dataset.theme = theme;
+render();
+}
+</script>
+</body>
+</html>

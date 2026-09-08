@@ -1,0 +1,5 @@
+# generated test output
+build/out/
+
+# local editor / preview config
+.claude/

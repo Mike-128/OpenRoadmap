@@ -1,0 +1,33 @@
+/* Runs the app's real exportPptx()/drawCanvas() code paths outside the browser
+   and writes the results to build/out/ for inspection. */
+const fs = require("node:fs");
+const vm = require("node:vm");
+const path = require("node:path");
+
+const root = path.join(__dirname, "..");
+const outDir = path.join(__dirname, "out");
+fs.mkdirSync(outDir, { recursive: true });
+
+globalThis.window = globalThis;
+vm.runInThisContext(fs.readFileSync(path.join(__dirname, "pptxgen.bundle.js"), "utf8"));
+if (typeof globalThis.PptxGenJS !== "function") throw new Error("PptxGenJS did not load");
+
+// Pull the app script out of the source file (the last <script> block).
+const html = fs.readFileSync(path.join(root, "roadmap.src.html"), "utf8");
+const blocks = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
+const app = blocks[blocks.length - 1];
+if (!app || !app.includes("exportPptx")) throw new Error("app script not found");
+vm.runInThisContext(app);
+
+// Capture the deck instead of downloading it.
+PptxGenJS.prototype.writeFile = function (props) {
+  return this.write("nodebuffer").then(buf => {
+    fs.writeFileSync(path.join(outDir, props.fileName), buf);
+    console.log("wrote", props.fileName, (buf.length / 1024).toFixed(1) + " KB");
+    return props.fileName;
+  });
+};
+
+const L = layout();
+console.log("layout:", JSON.stringify({ w: L.width, h: L.height, lanes: L.lanes.length, items: L.items.length }));
+exportPptx();
