@@ -68,6 +68,10 @@ offline) into the standalone `roadmap.html`.
 `node build/export-test.cjs` runs the real export path headlessly and writes a deck to
 `build/out/` — useful for checking the PowerPoint output after changing layout code.
 
+## Licence
+
+MIT — see [LICENSE](LICENSE). Do what you like with it; keep the copyright notice.
+
 ## Third-party code
 
 PowerPoint export uses [PptxGenJS](https://github.com/gitbrent/PptxGenJS) 3.12.0 by
