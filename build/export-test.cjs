@@ -28,6 +28,11 @@ PptxGenJS.prototype.writeFile = function (props) {
   });
 };
 
+// exercise lane notes too (text wrapping here uses the headless width estimate,
+// so line breaks can differ slightly from a real browser export)
+if (state.lanes[0]) state.lanes[0].sub = "Platform team · Dana";
+if (state.lanes[2]) state.lanes[2].sub = "Owned jointly with Security — renewals gate";
+
 const L = layout();
 console.log("layout:", JSON.stringify({ w: L.width, h: L.height, lanes: L.lanes.length, items: L.items.length }));
 exportPptx();

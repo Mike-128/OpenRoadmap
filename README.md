@@ -20,6 +20,7 @@ internet). Everything you do autosaves in that browser.
 | Edit | click a bar — label, lane, start, end, bar-vs-milestone and colour are on the right |
 | Delete | `Del` with a bar selected, or the button in the panel |
 | Lanes | `+ Lane`, click a name to rename, hover a lane for ↑ ↓ ×, click its dot to recolour |
+| Lane note | click under a lane name to add a subtitle — owner, team, whatever; it shows in the exports too |
 | Window | `Start` and `Months` set which months are shown — they never alter the plan itself |
 | Sessions | `Roadmap ▾` — new, duplicate, switch between saved roadmaps, save to a file, reopen one |
 
