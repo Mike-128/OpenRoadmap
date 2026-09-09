@@ -4,6 +4,9 @@ A single-file roadmap tool: **columns are months, rows are swim lanes**. Build t
 roadmap in the browser, then drop it into slides as a picture or as a real
 PowerPoint file.
 
+Bars stack automatically when they overlap inside a lane, and you can drag one above
+another to set the order yourself; the arrangement is remembered with the roadmap.
+
 ## Use it
 
 Open **`roadmap.html`** in any browser (double-click it — no server, no install, no
@@ -12,7 +15,8 @@ internet). Everything you do autosaves in that browser.
 | | |
 |---|---|
 | Create a bar | drag across empty space in a lane |
-| Move / resize | drag the bar, or drag its left/right edge |
+| Move / resize | drag the bar sideways, or drag its left/right edge |
+| Reorder | drag a bar up or down to change its position within the lane; bars it lands on move aside |
 | Edit | click a bar — label, lane, start, end, bar-vs-milestone and colour are on the right |
 | Delete | `Del` with a bar selected, or the button in the panel |
 | Lanes | `+ Lane`, click a name to rename, hover a lane for ↑ ↓ ×, click its dot to recolour |

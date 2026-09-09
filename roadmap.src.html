@@ -174,8 +174,8 @@ kbd{background:var(--chip);border:1px solid var(--line-strong);border-bottom-wid
 <div class="workspace">
   <div class="scroller">
     <div id="board"></div>
-    <div class="hint">Drag across empty space in a lane to create a bar &middot; drag a bar to move it &middot;
-      drag its edges to resize &middot; <kbd>Del</kbd> removes the selection.<br>
+    <div class="hint">Drag across empty space in a lane to create a bar &middot; drag a bar sideways to move it,
+      up or down to reorder it within its lane &middot; drag its edges to resize &middot; <kbd>Del</kbd> removes the selection.<br>
       Work autosaves in this browser; <b>Roadmap &#9662;</b> keeps several on the go and saves one to a file you can reopen or send on.</div>
     <div class="hint" id="offscreen"></div>
   </div>
@@ -401,27 +401,89 @@ function footprint(it){
 }
 
 /** Assign each item a stacking row inside its lane; returns rows-per-lane map. */
+/** Do two items in a lane fight for the same row? */
+function collide(a, b){ return a.start < footprint(b) && b.start < footprint(a); }
+
+function laneItems(laneId){ return state.items.filter(i => i.lane === laneId && visible(i)); }
+
+/** First row where this item would not touch anything already placed. */
+function freeRow(placed, it){
+  let r = 0;
+  while(placed.some(o => o.row === r && collide(o, it))) r++;
+  return r;
+}
+
+/** Settle a lane: nothing overlapping shares a row, and there are no blank rows.
+    `pinned` is the item the user just placed — it keeps its row and others give way. */
+function settleLane(laneId, pinned){
+  const list = laneItems(laneId);
+  if(!list.length) return;
+
+  for(let guard = 0; guard < 400; guard++){
+    const order = [...list].sort((a,b) => a.row - b.row || a.start - b.start);
+    let bumped = null;
+    outer:
+    for(let i = 0; i < order.length; i++){
+      for(let j = i + 1; j < order.length; j++){
+        const A = order[i], B = order[j];
+        if(A.row !== B.row || !collide(A, B)) continue;
+        bumped = A.id === pinned ? B : B.id === pinned ? A : B;
+        break outer;
+      }
+    }
+    if(!bumped) break;
+    bumped.row++;
+  }
+
+  compactRows(list);
+}
+
+/** Close up empty rows, so bars never float with a gap above them. */
+function compactRows(list){
+  const used = [...new Set(list.map(i => i.row))].sort((a,b) => a - b);
+  const seat = new Map(used.map((r, i) => [r, i]));
+  list.forEach(i => { i.row = seat.get(i.row); });
+}
+
+/** Drop an item onto a row of its lane, as if picking it up and slotting it back in.
+    The row it vacates closes up first — otherwise dragging a bar *downwards* onto a
+    busy row just shifts everything up again and the move undoes itself. */
+function placeAt(laneId, id, targetRow){
+  const list = laneItems(laneId);
+  const pinned = list.find(i => i.id === id);
+  if(!pinned) return;
+  const others = list.filter(i => i !== pinned);
+
+  compactRows(others);
+  if(others.some(o => o.row === targetRow && collide(o, pinned))){
+    others.forEach(o => { if(o.row >= targetRow) o.row++; });   // make room
+  }
+  pinned.row = targetRow;
+  settleLane(laneId, id);
+}
+
 function packRows(){
   const rows = {};
   for(const lane of state.lanes){
-    const list = state.items.filter(i => i.lane === lane.id && visible(i))
-                            .sort((a,b) => a.start - b.start || itemEnd(a) - itemEnd(b));
-    const used = [];
-    for(const it of list){
-      const s = it.start, e = footprint(it);
-      let r = 0;
-      while(true){
-        if(!used[r]) used[r] = [];
-        if(used[r].every(o => o.e <= s || o.s >= e)){ used[r].push({s,e}); it._row = r; break; }
-        r++;
-      }
-    }
-    rows[lane.id] = Math.max(1, used.length);
+    const list = laneItems(lane.id);
+
+    // items that have never been placed (new, or from a file saved before rows
+    // were remembered) drop into the first row that fits, oldest layout first
+    const placed = list.filter(i => Number.isInteger(i.row));
+    list.filter(i => !Number.isInteger(i.row))
+        .sort((a,b) => a.start - b.start || itemEnd(a) - itemEnd(b))
+        .forEach(it => { it.row = freeRow(placed, it); placed.push(it); });
+    list.forEach(it => { delete it._row; });
+
+    settleLane(lane.id);
+    rows[lane.id] = Math.max(1, ...list.map(i => i.row + 1));
   }
   return rows;
 }
 
 function laneHeight(nRows){ return nRows * GEO.rowH + (nRows - 1) * GEO.rowGap + GEO.padY * 2; }
+function rowTop(row){ return GEO.padY + row * (GEO.rowH + GEO.rowGap); }
+function rowAt(offsetY){ return Math.max(0, Math.round((offsetY - GEO.padY) / (GEO.rowH + GEO.rowGap))); }
 
 /** Contrasting text colour for a background hex. */
 function ink(hex){
@@ -552,7 +614,7 @@ function render(){
 function itemEl(it, n){
   const d = el("div","item" + (it.type === "milestone" ? " ms" : "") + (sel === it.id ? " sel" : ""));
   d.dataset.id = it.id;
-  d.style.top = (GEO.padY + it._row * (GEO.rowH + GEO.rowGap)) + "px";
+  d.style.top = rowTop(it.row) + "px";
   const c0 = Math.max(0, col(it)), c1 = Math.min(n, col(it) + it.span);
   d.style.left = `calc(${c0} * 100% / ${n})`;
 
@@ -595,20 +657,28 @@ function startDrag(e, it, n){
   const track = e.currentTarget.parentElement;
   const colW = track.clientWidth / n;
   const edge = e.target.dataset.edge || null;
-  const x0 = e.clientX, s0 = it.start, sp0 = it.span;
+  const x0 = e.clientX, y0 = e.clientY, s0 = it.start, sp0 = it.span, r0 = it.row;
+  // one row past the bottom, so a bar can be pulled out onto a row of its own
+  const lastRow = Math.max(...laneItems(it.lane).map(i => i.row), 0) + 1;
   let moved = false;
+  if(!edge) e.currentTarget.style.zIndex = 6;
 
   const onMove = ev => {
     const dm = Math.round((ev.clientX - x0) / colW);
-    if(dm !== 0) moved = true;
     const first = origin(), last = origin() + state.months;   // window, in absolute months
     if(edge === "l"){
       const ns = clamp(s0 + dm, first, s0 + sp0 - 1);
       it.start = ns; it.span = sp0 + (s0 - ns);
+      if(dm !== 0) moved = true;
     } else if(edge === "r"){
       it.span = clamp(sp0 + dm, 1, last - it.start);
+      if(dm !== 0) moved = true;
     } else {
       it.start = clamp(s0 + dm, first, last - (it.type === "milestone" ? 1 : it.span));
+      // dragging up or down reorders the bar within its lane
+      const dr = Math.round((ev.clientY - y0) / (GEO.rowH + GEO.rowGap));
+      it.row = clamp(r0 + dr, 0, lastRow);
+      if(dm !== 0 || dr !== 0) moved = true;
     }
     live(it, n);
   };
@@ -616,7 +686,8 @@ function startDrag(e, it, n){
   const onUp = () => {
     window.removeEventListener("pointermove", onMove);
     window.removeEventListener("pointerup", onUp);
-    if(moved) commit(); else { save(); render(); }
+    if(moved){ placeAt(it.lane, it.id, it.row); commit(); }
+    else { it.row = r0; save(); render(); }
   };
   window.addEventListener("pointermove", onMove);
   window.addEventListener("pointerup", onUp);
@@ -627,6 +698,7 @@ function live(it, n){
   const node = document.querySelector(`.item[data-id="${it.id}"]`);
   if(!node) return;
   node.style.left = `calc(${col(it)} * 100% / ${n})`;
+  node.style.top = rowTop(it.row) + "px";
   if(it.type !== "milestone") node.style.width = `calc(${it.span} * 100% / ${n} - 6px)`;
 }
 
@@ -635,8 +707,9 @@ function startCreate(e, track, laneId, n){
   const rect = track.getBoundingClientRect();
   const colW = rect.width / n;
   const a = clamp(Math.floor((e.clientX - rect.left) / colW), 0, n - 1);
+  const row = rowAt(e.clientY - rect.top);          // the bar lands on the row you drew on
   const ghost = el("div","ghost");
-  ghost.style.top = (GEO.padY + Math.floor((e.clientY - rect.top - GEO.padY) / (GEO.rowH + GEO.rowGap)) * (GEO.rowH + GEO.rowGap)) + "px";
+  ghost.style.top = rowTop(row) + "px";
   track.appendChild(ghost);
   let b = a;
   const paint = () => {
@@ -651,10 +724,11 @@ function startCreate(e, track, laneId, n){
     window.removeEventListener("pointerup", onUp);
     ghost.remove();
     const lane = laneOf(laneId);
-    const it = { id:uid(), lane:laneId, start:origin() + Math.min(a,b), span:Math.abs(b - a) + 1,
+    const it = { id:uid(), lane:laneId, row, start:origin() + Math.min(a,b), span:Math.abs(b - a) + 1,
                  label:"New item", color:lane.color, type:"bar" };
     state.items.push(it);
     sel = it.id;
+    placeAt(laneId, it.id, row);
     commit();
     const input = document.getElementById("insLabel");
     if(input){ input.focus(); input.select(); }
@@ -837,7 +911,7 @@ function layout(){
     const h = laneHeight(rows[lane.id]);
     L.lanes.push({ id:lane.id, name:lane.name, color:lane.color, y:cursor, h });
     for(const it of state.items.filter(x => x.lane === lane.id && visible(x))){
-      const top = cursor + GEO.padY + it._row * (GEO.rowH + GEO.rowGap);
+      const top = cursor + rowTop(it.row);
       const c0 = Math.max(0, col(it)), c1 = Math.min(n, col(it) + it.span);
       const clipL = col(it) < 0, clipR = col(it) + it.span > n;
       const ml = clipL ? 0 : 3, mr = clipR ? 0 : 3;
