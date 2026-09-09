@@ -185,7 +185,8 @@ kbd{background:var(--chip);border:1px solid var(--line-strong);border-bottom-wid
   <div class="scroller">
     <div id="board"></div>
     <div class="hint">Drag across empty space in a lane to create a bar &middot; drag a bar sideways to move it,
-      up or down to reorder it within its lane &middot; drag its edges to resize &middot; <kbd>Del</kbd> removes the selection.<br>
+      up or down to reorder it within its lane &middot; drag its edges to resize.
+      Everything snaps to half a month, so a bar can start mid-October &middot; <kbd>Del</kbd> removes the selection.<br>
       Work autosaves in this browser; <b>Roadmap &#9662;</b> keeps several on the go and saves one to a file you can reopen or send on.</div>
     <div class="hint" id="offscreen"></div>
   </div>
@@ -398,6 +399,15 @@ function boot(){
 
 /* ============================ helpers ============================ */
 const clamp = (v,a,b) => Math.max(a, Math.min(b, v));
+
+/* Bars are placed on half-months, so something can start mid-October rather than
+   only on the 1st. Positions stay plain numbers — 12.5 is the middle of month 12 —
+   and whole-month roadmaps made before this are just the integer case. */
+const SNAP = 2;
+const STEP = 1 / SNAP;
+const snapM = v => Math.round(v * SNAP) / SNAP;
+const isHalf = v => Math.abs(v - Math.floor(v) - 0.5) < 1e-9;
+const same = (a,b) => Math.abs(a - b) < 1e-9;
 
 /* Items store absolute calendar months (year*12 + monthIndex), so changing the
    window's start or length only changes what you see, never the plan itself. */
@@ -744,17 +754,17 @@ function startDrag(e, it, n){
   if(!edge) e.currentTarget.style.zIndex = 6;
 
   const onMove = ev => {
-    const dm = Math.round((ev.clientX - x0) / colW);
+    const dm = snapM((ev.clientX - x0) / colW);
     const first = origin(), last = origin() + state.months;   // window, in absolute months
     if(edge === "l"){
-      const ns = clamp(s0 + dm, first, s0 + sp0 - 1);
+      const ns = clamp(s0 + dm, first, s0 + sp0 - STEP);
       it.start = ns; it.span = sp0 + (s0 - ns);
       if(dm !== 0) moved = true;
     } else if(edge === "r"){
-      it.span = clamp(sp0 + dm, 1, last - it.start);
+      it.span = clamp(sp0 + dm, STEP, last - it.start);
       if(dm !== 0) moved = true;
     } else {
-      it.start = clamp(s0 + dm, first, last - (it.type === "milestone" ? 1 : it.span));
+      it.start = clamp(s0 + dm, first, last - (it.type === "milestone" ? STEP : it.span));
       // dragging up or down reorders the bar within its lane
       const dr = Math.round((ev.clientY - y0) / (GEO.rowH + GEO.rowGap));
       it.row = clamp(r0 + dr, 0, lastRow);
@@ -786,25 +796,27 @@ function startCreate(e, track, laneId, n){
   if(e.button !== 0 || e.target.closest(".item")) return;
   const rect = track.getBoundingClientRect();
   const colW = rect.width / n;
-  const a = clamp(Math.floor((e.clientX - rect.left) / colW), 0, n - 1);
+  const slotW = colW / SNAP;                        // half-month slots
+  const a = clamp(Math.floor((e.clientX - rect.left) / slotW), 0, n * SNAP - 1);
   const row = rowAt(e.clientY - rect.top);          // the bar lands on the row you drew on
   const ghost = el("div","ghost");
   ghost.style.top = rowTop(row) + "px";
   track.appendChild(ghost);
   let b = a;
   const paint = () => {
-    const s = Math.min(a,b), sp = Math.abs(b - a) + 1;
+    const s = Math.min(a,b) * STEP, sp = (Math.abs(b - a) + 1) * STEP;
     ghost.style.left = `calc(${s} * 100% / ${n} + 3px)`;
     ghost.style.width = `calc(${sp} * 100% / ${n} - 6px)`;
   };
   paint();
-  const onMove = ev => { b = clamp(Math.floor((ev.clientX - rect.left) / colW), 0, n - 1); paint(); };
+  const onMove = ev => { b = clamp(Math.floor((ev.clientX - rect.left) / slotW), 0, n * SNAP - 1); paint(); };
   const onUp = () => {
     window.removeEventListener("pointermove", onMove);
     window.removeEventListener("pointerup", onUp);
     ghost.remove();
     const lane = laneOf(laneId);
-    const it = { id:uid(), lane:laneId, row, start:origin() + Math.min(a,b), span:Math.abs(b - a) + 1,
+    const it = { id:uid(), lane:laneId, row,
+                 start:origin() + Math.min(a,b) * STEP, span:(Math.abs(b - a) + 1) * STEP,
                  label:"New item", color:lane.color, type:"bar" };
     state.items.push(it);
     sel = it.id;
@@ -898,15 +910,15 @@ function renderInspector(){
   })()));
 
   const two = el("div","two");
-  two.appendChild(field("Start", monthSelect(it.start, v => {
+  two.appendChild(field("Start", monthSelect(it.start, "start", v => {
     const end = itemEnd(it);
     it.start = v;
-    if(it.type === "bar") it.span = Math.max(1, Math.min(end - v, origin() + state.months - v));
+    if(it.type === "bar") it.span = Math.max(STEP, Math.min(end - v, origin() + state.months - v));
     commit();
   })));
   two.appendChild(field(it.type === "milestone" ? " " : "End", (() => {
     if(it.type === "milestone"){ const d = el("div","empty"); d.textContent = "—"; return d; }
-    return monthSelect(itemEnd(it) - 1, v => { it.span = Math.max(1, v - it.start + 1); commit(); });
+    return monthSelect(itemEnd(it), "end", v => { it.span = Math.max(STEP, v - it.start); commit(); });
   })()));
   box.appendChild(two);
 
@@ -950,17 +962,29 @@ function monthLabel(abs){
   return MONTHS[m] + " " + String(y).slice(2);
 }
 
-/** Select over the visible window; values are absolute months. An item that runs
-    past the window keeps its own month as an extra option. */
-function monthSelect(value, fn){
-  const s = document.createElement("select");
-  if(value < origin()) s.add(new Option(monthLabel(value), value, false, true));
-  for(let k = 0; k < state.months; k++){
-    const abs = origin() + k;
-    s.add(new Option(monthLabel(abs), abs, false, abs === value));
+/** Name a position. Starts read "Oct 26" / "mid-Oct 26"; ends are exclusive, so they
+    read "mid-Oct 26" (stops halfway through) / "end of Oct 26" (runs to the 31st). */
+function posLabel(v, kind){
+  if(kind === "end"){
+    return isHalf(v) ? "mid-" + monthLabel(Math.floor(v)) : "end of " + monthLabel(v - 1);
   }
-  if(value >= origin() + state.months) s.add(new Option(monthLabel(value), value, false, true));
-  s.onchange = () => fn(parseInt(s.value, 10));
+  return (isHalf(v) ? "mid-" : "") + monthLabel(Math.floor(v));
+}
+
+/** Select over the visible window, at half-month steps. An item that runs past the
+    window keeps its own position as an extra option. */
+function monthSelect(value, kind, fn){
+  const s = document.createElement("select");
+  const opts = [];
+  for(let k = 0; k < state.months; k++){
+    const base = origin() + k;
+    if(kind === "end") opts.push(base + STEP, base + 1);
+    else opts.push(base, base + STEP);
+  }
+  if(!opts.some(o => same(o, value))) opts.push(value);
+  opts.sort((a,b) => a - b);
+  opts.forEach(v => s.add(new Option(posLabel(v, kind), v, false, same(v, value))));
+  s.onchange = () => fn(parseFloat(s.value));
   return s;
 }
 

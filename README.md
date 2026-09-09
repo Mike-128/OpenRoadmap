@@ -16,6 +16,7 @@ internet). Everything you do autosaves in that browser.
 |---|---|
 | Create a bar | drag across empty space in a lane |
 | Move / resize | drag the bar sideways, or drag its left/right edge |
+| Mid-month | positions snap to half a month, so a bar can start mid-October; the inspector reads "mid-Oct 26" / "end of Oct 26" |
 | Reorder | drag a bar up or down to change its position within the lane; bars it lands on move aside |
 | Edit | click a bar — label, lane, start, end, bar-vs-milestone and colour are on the right |
 | Delete | `Del` with a bar selected, or the button in the panel |

@@ -33,6 +33,11 @@ PptxGenJS.prototype.writeFile = function (props) {
 if (state.lanes[0]) state.lanes[0].sub = "Platform team · Dana";
 if (state.lanes[2]) state.lanes[2].sub = "Owned jointly with Security — renewals gate";
 
+// and a bar placed on a half-month boundary
+state.items.push({ id: "half", lane: state.lanes[0].id, row: 9,
+                   start: state.startY * 12 + state.startM + 1.5, span: 1.5,
+                   label: "Mid-Oct start", color: "#0EA5E9", type: "bar" });
+
 const L = layout();
 console.log("layout:", JSON.stringify({ w: L.width, h: L.height, lanes: L.lanes.length, items: L.items.length }));
 exportPptx();
