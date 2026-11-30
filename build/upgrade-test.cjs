@@ -200,5 +200,19 @@ console.log("\nedge cases");
   }
 }
 
+{
+  // colours are stored as "#rrggbb" — what the contrast check and PowerPoint expect — so
+  // shorthand or uppercase from a hand-edited file is tidied, and junk becomes a default
+  const messy = { title: "Colours", startY: 2026, startM: 0, months: 12,
+    lanes: [{ id: "a", name: "A", color: "#ABC" }, { id: "b", name: "B", color: "" }],
+    items: [{ id: "x", lane: "a", start: 24315, span: 1, label: "x", color: "#0A7E5C", type: "bar" },
+            { id: "y", lane: "a", start: 24316, span: 1, label: "y", color: "teal-ish", type: "bar" }] };
+  const out = JSON.parse(current(`JSON.stringify(upgrade(${JSON.stringify(messy)}))`));
+  const got = [out.lanes[0].color, out.items[0].color, out.items[1].color, /^#[0-9a-f]{6}$/.test(out.lanes[1].color)];
+  const tidy = JSON.stringify(got) === JSON.stringify(["#aabbcc", "#0a7e5c", "#3b82f6", true]);
+  check(tidy, "colours tidied to #rrggbb: " + JSON.stringify(got));
+  console.log("  colours tidied to #rrggbb, nothing unreadable reaches an export" + (tidy ? "  ✓" : ""));
+}
+
 console.log(failures ? `\n${failures} check(s) failed` : "\nall roadmaps opened with nothing lost");
 process.exit(failures ? 1 : 0);

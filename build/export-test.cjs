@@ -25,6 +25,10 @@ const PRIVATE = ["PRIVATE-DESCRIPTION-7f3a", "private-link-7f3a.example.com"];
 state.items[0].desc = PRIVATE[0] + "\nsecond line";
 state.items[0].url = "https://" + PRIVATE[1] + "/ticket";
 
+// a custom colour, as the colour wheel or hex field would store it
+const CUSTOM = "#0a7e5c";
+state.items[1].color = CUSTOM;
+
 // Capture the deck instead of downloading it.
 PptxGenJS.prototype.writeFile = function (props) {
   return this.write("nodebuffer").then(buf => {
@@ -36,6 +40,10 @@ PptxGenJS.prototype.writeFile = function (props) {
       const leaked = PRIVATE.filter(p => parts.some(t => t.includes(p)));
       if (leaked.length) { console.log("FAIL  item details leaked into the deck: " + leaked.join(", ")); process.exitCode = 1; }
       else console.log("item description and link kept out of the deck  ✓");
+      // a colour picked on the wheel or typed as hex reaches PowerPoint exactly
+      const want = 'val="' + CUSTOM.slice(1).toUpperCase() + '"';
+      if (!parts.some(t => t.includes(want))) { console.log("FAIL  custom colour " + CUSTOM + " is not in the deck"); process.exitCode = 1; }
+      else console.log("custom colour " + CUSTOM + " reaches the deck exactly  ✓");
       return props.fileName;
     });
   });

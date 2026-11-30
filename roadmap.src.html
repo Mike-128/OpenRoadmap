@@ -184,6 +184,25 @@ label.field{display:inline-flex;align-items:center;gap:6px;color:var(--muted);wh
 .swatches{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
 .sw{height:22px;border-radius:6px;cursor:pointer;border:2px solid transparent}
 .sw.on{border-color:var(--ink)}
+.swlabel{font-size:10.5px;font-weight:600;color:var(--muted);margin:9px 0 5px}
+.colrow{display:flex;gap:6px;align-items:center;margin-top:9px}
+.colprev{flex:0 0 28px;height:28px;border-radius:7px;border:1px solid var(--line-strong)}
+.colrow input{flex:1;min-width:0;cursor:text;font-family:ui-monospace,"Cascadia Mono",Consolas,monospace;font-size:12.5px}
+.colrow input.bad,.colrow input.bad:focus{border-color:#e5484d}   /* beats the focus colour while you type */
+.wheelbtn{flex:0 0 32px;height:28px;padding:0;display:flex;align-items:center;justify-content:center}
+.wheelbtn.on{border-color:var(--accent);background:var(--chip)}
+.wheelicon{width:16px;height:16px;border-radius:50%;
+  background:conic-gradient(from 90deg,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00)}
+.wheelbox{display:flex;flex-direction:column;align-items:center;gap:12px;margin-top:12px}
+.wheelwrap{position:relative;width:150px;height:150px;cursor:crosshair;touch-action:none}
+.wheelwrap canvas{display:block;width:150px;height:150px}
+.wheelmark{position:absolute;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;
+  border:2px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.5),0 1px 3px rgba(0,0,0,.4);pointer-events:none}
+.bright{-webkit-appearance:none;appearance:none;width:100%;height:10px;margin:0;padding:0;border-radius:5px;
+  border:1px solid var(--line-strong);background:linear-gradient(to right,#000,var(--full,#fff));cursor:pointer}
+.bright::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;border-radius:50%;background:#fff;
+  border:1px solid rgba(0,0,0,.35);box-shadow:0 1px 3px rgba(0,0,0,.35)}
+.bright::-moz-range-thumb{width:16px;height:16px;border-radius:50%;background:#fff;border:1px solid rgba(0,0,0,.35)}
 .seg{display:flex;border:1px solid var(--line-strong);border-radius:7px;overflow:hidden}
 .seg button{flex:1;border:none;border-radius:0;background:var(--panel)}
 .seg button.on{background:var(--accent);color:#fff}
@@ -266,7 +285,7 @@ const GEO = { width:1280, labelW:200, headH:56, rowH:34, rowGap:8, padY:10, titl
 const FONT = { face:'"Segoe UI",Arial,Helvetica,sans-serif' };
 FONT.name = "600 13px " + FONT.face;
 FONT.sub  = "500 11.5px " + FONT.face;
-const APP_VERSION = "1.6.0";   // the tool — shown in the Roadmap menu
+const APP_VERSION = "1.7.0";   // the tool — shown in the Roadmap menu
 const SCHEMA = 3;              // the saved-roadmap format — see "format versions" below
 
 const STORE = "roadmapBuilder.v2";
@@ -368,7 +387,7 @@ function upgrade(s){
   s.lanes.forEach((l, i) => {
     l.id = l.id || uid();
     if(typeof l.name !== "string") l.name = "Lane " + (i + 1);
-    l.color = l.color || PALETTE[i % PALETTE.length];
+    l.color = normHex(l.color) || PALETTE[i % PALETTE.length];
   });
   s.items.forEach(it => {
     it.id = it.id || uid();
@@ -381,7 +400,7 @@ function upgrade(s){
       if(it[k] == null) delete it[k];
       else if(typeof it[k] !== "string") it[k] = String(it[k]);
     }
-    it.color = it.color || "#3b82f6";
+    it.color = normHex(it.color) || "#3b82f6";   // "#ABC" -> "#aabbcc"; unreadable -> blue
   });
   // an item pointing at a lane that no longer exists is kept, in a lane of its own
   const known = new Set(s.lanes.map(l => l.id));
@@ -735,6 +754,36 @@ function ink(hex){
   const c = hex.replace("#","");
   const r = parseInt(c.slice(0,2),16), g = parseInt(c.slice(2,4),16), b = parseInt(c.slice(4,6),16);
   return (0.299*r + 0.587*g + 0.114*b) > 165 ? "#15181d" : "#ffffff";
+}
+
+/* ---- colour ---- every colour is stored as "#rrggbb": the contrast check above and
+   the PowerPoint export both expect exactly that shape */
+
+/** "#1D4ED8", "1d4ed8" and "#abc" all become "#rrggbb"; anything else is null. */
+function normHex(v){
+  let t = String(v == null ? "" : v).trim().replace(/^#/, "");
+  if(/^[0-9a-f]{3}$/i.test(t)) t = t.split("").map(c => c + c).join("");
+  return /^[0-9a-f]{6}$/i.test(t) ? "#" + t.toLowerCase() : null;
+}
+
+/** Hue 0–360, saturation and value 0–1 — the colour wheel's coordinates. */
+function hexToHsv(hex){
+  const n = parseInt(hex.slice(1), 16);
+  const r = (n >> 16 & 255) / 255, g = (n >> 8 & 255) / 255, b = (n & 255) / 255;
+  const max = Math.max(r, g, b), d = max - Math.min(r, g, b);
+  let h = 0;
+  if(d){
+    h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    h *= 60; if(h < 0) h += 360;
+  }
+  return { h, s: max ? d / max : 0, v: max };
+}
+function hsvToRgb(h, s, v){
+  const f = n => { const k = (n + h / 60) % 6; return v - v * s * Math.max(0, Math.min(k, 4 - k, 1)); };
+  return [f(5), f(3), f(1)].map(x => Math.round(x * 255));
+}
+function hsvToHex(h, s, v){
+  return "#" + hsvToRgb(h, s, v).map(x => x.toString(16).padStart(2, "0")).join("");
 }
 
 /** Fractional column position of today, or null if outside the window. */
@@ -1153,16 +1202,7 @@ function renderInspector(){
     return seg;
   })()));
 
-  box.appendChild(field("Colour", (() => {
-    const g = el("div","swatches");
-    PALETTE.forEach(c => {
-      const s = el("div","sw" + (c.toLowerCase() === (it.color||"").toLowerCase() ? " on" : ""));
-      s.style.background = c;
-      s.onclick = () => { it.color = c; commit(); };
-      g.appendChild(s);
-    });
-    return g;
-  })()));
+  box.appendChild(field("Colour", colourPicker(it)));
 
   // details that live only here — never drawn on the board or in exports
   const details = el("div","insdetails");
@@ -1204,6 +1244,153 @@ function renderInspector(){
   del.className = "danger"; del.textContent = "Delete item";
   del.onclick = () => { state.items = state.items.filter(i => i.id !== it.id); sel = null; commit(); };
   box.appendChild(del);
+}
+
+/* ============================ colour picker ============================ */
+let wheelOpen = false;   // the wheel stays open across re-renders while you work
+let wheelHsv = null;     // { id, h, s, v } kept between renders, so dimming to black keeps the hue
+
+/** Recolour one item on the board in place, so dragging on the wheel stays smooth. */
+function paintLive(it){
+  const node = document.querySelector(`.item[data-id="${it.id}"]`);
+  if(!node) return;
+  if(it.type === "milestone"){ const d = node.querySelector(".dia"); if(d) d.style.background = it.color; }
+  else { node.style.background = it.color; node.style.color = ink(it.color); }
+}
+
+/** Palette, custom colours already in this roadmap, a hex field, and a colour wheel. */
+function colourPicker(it){
+  const wrap = el("div","colpick");
+  const cur = normHex(it.color) || "#3b82f6";
+
+  const swatchRow = colors => {
+    const g = el("div","swatches");
+    colors.forEach(c => {
+      const s = el("div","sw" + (c === cur ? " on" : ""));
+      s.style.background = c; s.title = c;
+      s.onclick = () => { it.color = c; commit(); };
+      g.appendChild(s);
+    });
+    return g;
+  };
+  wrap.appendChild(swatchRow(PALETTE));
+
+  // custom colours used anywhere in this roadmap, one click away for the next item
+  const used = [...new Set(state.items.map(i => normHex(i.color)).concat(state.lanes.map(l => normHex(l.color))))]
+                 .filter(c => c && !PALETTE.includes(c)).slice(0, 12);
+  if(used.length){
+    wrap.appendChild(el("div","swlabel")).textContent = "In this roadmap";
+    wrap.appendChild(swatchRow(used));
+  }
+
+  const row = el("div","colrow");
+  const prev = el("div","colprev"); prev.style.background = cur;
+  const hex = document.createElement("input");
+  hex.type = "text"; hex.id = "insHex"; hex.value = cur; hex.spellcheck = false;
+  hex.setAttribute("aria-label", "Colour as a hex code");
+  const tog = mkBtn("", wheelOpen ? "Hide the colour wheel" : "Open the colour wheel",
+                    () => { wheelOpen = !wheelOpen; renderInspector(); });
+  tog.className = "wheelbtn" + (wheelOpen ? " on" : "");
+  tog.appendChild(el("span","wheelicon"));
+  row.append(prev, hex, tog);
+  wrap.appendChild(row);
+
+  const hsv = (wheelHsv && wheelHsv.id === it.id && hsvToHex(wheelHsv.h, wheelHsv.s, wheelHsv.v) === cur)
+            ? wheelHsv : { id: it.id, ...hexToHsv(cur) };
+  wheelHsv = hsv;
+
+  let cv = null, mark = null, bright = null;
+  const showMark = () => {
+    if(!mark) return;
+    const R = 75, a = hsv.h * Math.PI / 180;
+    mark.style.left = (R + Math.cos(a) * hsv.s * R) + "px";
+    mark.style.top  = (R + Math.sin(a) * hsv.s * R) + "px";
+    mark.style.background = hsvToHex(hsv.h, hsv.s, hsv.v);
+  };
+  /** Show a colour everywhere while you work; it is saved when you let go. */
+  const live = (h, fromField) => {
+    it.color = h;
+    paintLive(it);
+    prev.style.background = h;
+    if(!fromField){ hex.value = h; hex.classList.remove("bad"); }
+    if(bright) bright.style.setProperty("--full", hsvToHex(hsv.h, hsv.s, 1));
+    showMark();
+  };
+
+  hex.oninput = () => {
+    const h = normHex(hex.value);
+    hex.classList.toggle("bad", !!hex.value.trim() && !h);
+    if(!h) return;
+    const before = hsv.v;
+    Object.assign(hsv, hexToHsv(h));
+    if(cv && Math.abs(hsv.v - before) > 1e-6) drawWheel(cv, hsv.v);
+    if(bright) bright.value = Math.round(hsv.v * 100);
+    live(h, true);
+  };
+  hex.onchange = () => {
+    const h = normHex(hex.value);
+    if(h){ it.color = h; commit(); }
+    else { hex.value = it.color; hex.classList.remove("bad"); }   // not a colour: put it back
+  };
+  hex.onkeydown = e => { if(e.key === "Enter"){ e.preventDefault(); hex.blur(); } };
+
+  if(wheelOpen){
+    const box = el("div","wheelbox");
+    const ww = el("div","wheelwrap");
+    cv = document.createElement("canvas");
+    mark = el("div","wheelmark");
+    ww.append(cv, mark);
+    bright = document.createElement("input");
+    bright.type = "range"; bright.min = 0; bright.max = 100; bright.className = "bright";
+    bright.value = Math.round(hsv.v * 100);
+    bright.setAttribute("aria-label", "Brightness");
+    box.append(ww, bright);
+    wrap.appendChild(box);
+    drawWheel(cv, hsv.v);
+    bright.style.setProperty("--full", hsvToHex(hsv.h, hsv.s, 1));
+    showMark();
+
+    const pick = e => {
+      const r = ww.getBoundingClientRect(), R = r.width / 2;
+      const dx = e.clientX - r.left - R, dy = e.clientY - r.top - R;
+      hsv.h = (Math.atan2(dy, dx) * 180 / Math.PI + 360) % 360;
+      hsv.s = Math.min(1, Math.hypot(dx, dy) / R);
+      // a wheel dimmed to black shows no hues, so picking from it brings the light back
+      if(hsv.v < 0.05){ hsv.v = 1; bright.value = 100; drawWheel(cv, 1); }
+      live(hsvToHex(hsv.h, hsv.s, hsv.v));
+    };
+    ww.addEventListener("pointerdown", e => {
+      if(e.button !== 0) return;
+      e.preventDefault();
+      pick(e);
+      // listen on the window: the pointer can leave the wheel mid-drag
+      const move = ev => pick(ev);
+      const up = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); commit(); };
+      window.addEventListener("pointermove", move);
+      window.addEventListener("pointerup", up);
+    });
+    bright.oninput = () => { hsv.v = bright.value / 100; drawWheel(cv, hsv.v); live(hsvToHex(hsv.h, hsv.s, hsv.v)); };
+    bright.onchange = () => commit();
+  }
+  return wrap;
+}
+
+/** Paint the hue (around) and saturation (centre outwards) disc at one brightness. */
+function drawWheel(cv, v){
+  const N = Math.round(150 * Math.min(2, window.devicePixelRatio || 1));
+  if(cv.width !== N){ cv.width = N; cv.height = N; }
+  const ctx = cv.getContext("2d"), img = ctx.createImageData(N, N), d = img.data, R = N / 2;
+  for(let y = 0; y < N; y++){
+    for(let x = 0; x < N; x++){
+      const dx = x + .5 - R, dy = y + .5 - R, r = Math.hypot(dx, dy);
+      if(r > R) continue;
+      const [cr, cg, cb] = hsvToRgb((Math.atan2(dy, dx) * 180 / Math.PI + 360) % 360, Math.min(1, r / R), v);
+      const i = (y * N + x) * 4;
+      d[i] = cr; d[i + 1] = cg; d[i + 2] = cb;
+      d[i + 3] = Math.round(Math.min(1, R - r) * 255);   // soft rim
+    }
+  }
+  ctx.putImageData(img, 0, 0);
 }
 
 /** A link that is safe to open: web and email addresses only, with https:// added when
