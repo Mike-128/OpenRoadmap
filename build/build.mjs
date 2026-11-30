@@ -2,6 +2,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import vm from "node:vm";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..");
@@ -27,6 +28,17 @@ for (const needed of ["exportPptx", "boot()", "saveHtml"]) {
       `build aborted: the app script is cut short (no "${needed}" in the last block).\n` +
       `A literal closing script tag in roadmap.src.html is the usual cause — escape it as <\\/script>.`);
   }
+}
+
+// The app is written to run without a page (it skips everything that needs one), so
+// evaluate it here: an error thrown while the script loads — a constant used before
+// it is declared, say — would otherwise only show up as a blank page in the browser.
+try {
+  const ctx = vm.createContext({ console });
+  vm.runInContext(app, ctx, { filename: "roadmap.src.html (app script)" });
+  vm.runInContext("layout(); upgrade(sample());", ctx);
+} catch (err) {
+  throw new Error("build aborted: the app script fails when it loads —\n  " + err.stack.split("\n").slice(0, 3).join("\n  "));
 }
 
 writeFileSync(join(root, "roadmap.html"), out);

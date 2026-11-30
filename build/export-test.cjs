@@ -38,6 +38,14 @@ state.items.push({ id: "half", lane: state.lanes[0].id, row: 9,
                    start: state.startY * 12 + state.startM + 1.5, span: 1.5,
                    label: "Mid-Oct start", color: "#0EA5E9", type: "bar" });
 
+// a milestone every month (they should share one row, labels shortened to fit), and a
+// collapsed lane (drawn as a thin miniature)
+const o = state.startY * 12 + state.startM;
+state.lanes.push({ id: "msl", name: "Monthly milestones", color: "#3B82F6" });
+["Kickoff", "Alpha to design partners", "Beta", "M3 review", "GA"].forEach((label, k) =>
+  state.items.push({ id: "ms" + k, lane: "msl", start: o + k, span: 1, label, color: "#3B82F6", type: "milestone" }));
+state.lanes[3].collapsed = true;
+
 const L = layout();
 console.log("layout:", JSON.stringify({ w: L.width, h: L.height, lanes: L.lanes.length, items: L.items.length }));
 exportPptx();

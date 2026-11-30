@@ -22,6 +22,8 @@ internet). Everything you do autosaves in that browser.
 | Delete | `Del` with a bar selected, or the button in the panel |
 | Lanes | `+ Lane`, click a name to rename, hover a lane for ↑ ↓ ×, click its dot to recolour |
 | Lane note | click under a lane name to add a subtitle — owner, team, whatever; it shows in the exports too |
+| Collapse | the ▸ beside a lane name folds it to a one-line strip that still shows a miniature of its bars; **Collapse all** / **Expand all** sits in the header. What you see is what exports |
+| Milestones | sit on one line even a month apart: a label that would run into the next item is shortened (hover for the full text). Drag one onto a row of its own if you want its whole label |
 | Window | `Start` and `Months` set which months are shown — they never alter the plan itself |
 | Sessions | `Roadmap ▾` — new, duplicate, switch between saved roadmaps, save to a file, reopen one |
 
@@ -47,13 +49,37 @@ asked which to keep rather than one silently overwriting the other.
 > Browser storage is per-browser and per-machine, and clearing site data wipes it. Save
 > to a file for anything you would be unhappy to lose.
 
+## Upgrading roadmaps saved by an older version
+
+A saved `.html` carries the version of the tool it was saved with, so it doesn't pick up
+new features by itself. To bring old ones up to date, open the **newest** `roadmap.html`
+and choose **Roadmap ▾ → Upgrade older files…** — pick as many as you like (or drop
+several onto the window). For each one you get:
+
+- a fresh `.html`, built with the current version, in your downloads under the same name;
+- the roadmap in this browser's **Roadmap ▾** list;
+- a report counting its lanes, bars, milestones and notes, so you can see it all came across.
+
+Your original files are never touched — a web page can't write over them — so they stay
+as backups until you're happy with the new ones.
+
+> **Files saved before version 1.5** (earlier builds show no version number at the
+> bottom of **Roadmap ▾**): double-clicking one can show whichever roadmap that browser
+> had open last instead of its own. The roadmap is safe inside the file; the old tool
+> just started up before reading it. Upgrading fixes this, and files saved from 1.5 on
+> always open their own roadmap.
+
+How it stays safe: the saved data carries a **format number**, and the tool holds one
+small upgrade step per format change. A newer version always reads older roadmaps; a
+roadmap from a *newer* version is left exactly as it is, with a warning in the header.
+The version you're running is shown at the bottom of the **Roadmap ▾** menu.
+
 ## Get it into slides
 
 - **Copy image** — puts a 3× PNG on the clipboard; paste straight onto a slide.
 - **PNG** — same image as a file.
 - **PowerPoint** — a 16:9 `.pptx` where every bar, label and gridline is a native
   shape, so you can restyle or nudge things in PowerPoint afterwards.
-- **Save** / **Open** — the roadmap as `.json`, for version control or sharing.
 
 ## Editing the tool
 
@@ -66,8 +92,29 @@ node build/build.mjs
 That inlines `build/pptxgen.bundle.js` (PptxGenJS 3.12.0, vendored so the tool works
 offline) into the standalone `roadmap.html`.
 
-`node build/export-test.cjs` runs the real export path headlessly and writes a deck to
-`build/out/` — useful for checking the PowerPoint output after changing layout code.
+The build also runs the app script once without a page, so a script that throws while
+loading fails the build instead of shipping as a blank page.
+
+Two checks to run after a change:
+
+```bash
+node build/upgrade-test.cjs
+```
+
+Pulls every released version of the tool out of git history, has each one build and save
+a roadmap the way it did, then opens those with the current code and checks every lane,
+note and item survives. New releases are picked up by themselves.
+
+```bash
+node build/export-test.cjs
+```
+
+Runs the real PowerPoint export headlessly and writes a deck to `build/out/`.
+
+**Changing what a saved roadmap looks like?** Bump `SCHEMA` and add one step to
+`MIGRATIONS` in `roadmap.src.html` that lifts the previous format — then
+`upgrade-test.cjs` will tell you whether every older roadmap still opens intact.
+Bump `APP_VERSION` whenever the tool changes.
 
 ## Licence
 

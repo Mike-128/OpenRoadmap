@@ -19,6 +19,8 @@
   --shadow:0 1px 2px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.35);
 }
 *{box-sizing:border-box}
+/* `hidden` must win over any display a class sets (the dialog is display:flex) */
+[hidden]{display:none !important}
 html,body{height:100%}
 body{margin:0;background:var(--bg);color:var(--ink);
   font:13px/1.45 "Segoe UI",-apple-system,BlinkMacSystemFont,Roboto,Helvetica,Arial,sans-serif;
@@ -51,6 +53,22 @@ body{margin:0;background:var(--bg);color:var(--ink);
 .mdel{border:none;background:none;color:var(--muted);padding:0 9px;border-radius:7px;font-size:15px;line-height:1}
 .mdel:hover{background:#e5484d;color:#fff}
 .mempty{padding:6px 9px 8px;font-size:12px;color:var(--muted)}
+.mver{border-top:1px solid var(--line);margin:6px 2px 0;padding:7px 7px 2px;font-size:10.5px;color:var(--muted)}
+
+/* upgrade report */
+.modal{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;
+  padding:24px;background:rgba(10,14,20,.38)}
+.mbox{width:min(560px,100%);max-height:calc(100vh - 48px);overflow:auto;background:var(--panel);
+  border:1px solid var(--line-strong);border-radius:12px;box-shadow:var(--shadow);padding:20px 22px 16px}
+.mbox h2{margin:0 0 12px;font-size:15px;font-weight:650;letter-spacing:-.01em}
+.mbox p{margin:12px 0 0;color:var(--muted);font-size:12.5px;line-height:1.55}
+.mlist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.mlist li{display:flex;flex-direction:column;gap:2px;padding:9px 11px;border:1px solid var(--line);border-radius:8px}
+.mlist li b{font-weight:600}
+.mlist li span{font-size:12px;color:var(--muted);line-height:1.45}
+.mlist li.bad{border-color:#e5484d55}
+.mlist li.bad span{color:#e5484d}
+.mfoot{display:flex;justify-content:flex-end;margin-top:14px}
 #title{font-size:15px;font-weight:650;letter-spacing:-.01em;padding:4px 8px;border-radius:6px;
   border:1px solid transparent;min-width:120px;outline:none}
 #title:hover{border-color:var(--line)}
@@ -74,7 +92,7 @@ label.field{display:inline-flex;align-items:center;gap:6px;color:var(--muted);wh
   box-shadow:var(--shadow);min-width:900px;overflow:hidden}
 .row{display:grid;grid-template-columns:var(--labelW) 1fr}
 .headwrap{position:sticky;top:0;z-index:5;background:var(--panel);border-bottom:1px solid var(--line-strong)}
-.corner{border-right:1px solid var(--line-strong);display:flex;align-items:flex-end;padding:6px 12px 8px;
+.corner{border-right:1px solid var(--line-strong);display:flex;align-items:flex-end;justify-content:space-between;gap:6px;padding:6px 10px 8px 12px;
   font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
 .headcols{display:flex;flex-direction:column}
 .yearrow,.monthrow{display:grid}
@@ -89,9 +107,17 @@ label.field{display:inline-flex;align-items:center;gap:6px;color:var(--muted);wh
 
 .lane{border-bottom:1px solid var(--line)}
 .lane:last-child{border-bottom:none}
-.lanelabel{border-right:1px solid var(--line-strong);padding:12px 34px 12px 12px;display:flex;
-  align-items:flex-start;gap:8px;position:relative}
-.dot{width:9px;height:9px;border-radius:3px;flex:0 0 auto;margin-top:4px;cursor:pointer}
+.lanelabel{border-right:1px solid var(--line-strong);padding:12px 10px 12px 4px;display:flex;
+  align-items:flex-start;position:relative}
+.dot{width:9px;height:9px;border-radius:3px;flex:0 0 auto;margin:4.5px 8px 0 0;cursor:pointer}
+.fold{flex:0 0 18px;width:18px;height:18px;padding:0;border:none;background:none;color:var(--muted);
+  font-size:9px;line-height:18px;text-align:center;border-radius:4px;cursor:pointer}
+.fold:hover{background:var(--chip);color:var(--ink)}
+.fold span{display:inline-block;transition:transform .15s}
+.lane:not(.collapsed) .fold span{transform:rotate(90deg)}
+.foldall{border:none;background:none;padding:0;font-size:10.5px;letter-spacing:.02em;font-weight:600;
+  text-transform:none;color:var(--muted);white-space:nowrap}
+.foldall:hover{background:none;color:var(--accent)}
 .lanetext{flex:1;min-width:0;display:flex;flex-direction:column}
 .lanename{font-weight:600;font-size:13px;line-height:18px;outline:none;border-radius:5px;
   padding:0 3px;margin:0 -3px;word-break:break-word}
@@ -108,7 +134,20 @@ label.field{display:inline-flex;align-items:center;gap:6px;color:var(--muted);wh
 .lanetools{position:absolute;right:5px;top:8px;display:none;flex-direction:column;gap:1px}
 .lanelabel:hover .lanetools{display:flex}
 .lanetools button{padding:0 5px;font-size:11px;line-height:1.6;border-radius:5px;color:var(--muted)}
+.lanecount{display:none;flex:0 0 auto;margin-left:4px;padding:0 4px;border-radius:8px;background:var(--chip);
+  font-size:10.5px;font-weight:600;line-height:16px;color:var(--muted);white-space:nowrap}
+.lane.collapsed .lanelabel{padding-top:6px;padding-bottom:6px;padding-right:4px}
+.lane.collapsed .lanetext{flex-direction:row;align-items:center}
+.lane.collapsed .lanename:not(:focus){-webkit-line-clamp:1;flex:0 1 auto;min-width:0}
+.lane.collapsed .lanesub{display:none !important}
+.lane.collapsed .lanecount{display:block}
+.lane.collapsed .lanetools{flex-direction:row;top:4px}
 .track{position:relative}
+.track.folded{cursor:pointer}
+.track.folded:hover{background:color-mix(in srgb,var(--accent) 5%,transparent)}
+.mini{position:absolute;top:12px;height:6px;border-radius:3px;opacity:.85;pointer-events:none}
+.minims{position:absolute;top:11px;width:8px;height:8px;margin-left:-4px;transform:rotate(45deg);
+  border-radius:2px;pointer-events:none}
 .track .gridline{position:absolute;top:0;bottom:0;width:1px;background:var(--line)}
 .track .gridline.q{background:var(--line-strong)}
 .track .nowline{position:absolute;top:0;bottom:0;width:0;border-left:2px dashed var(--accent);
@@ -125,7 +164,7 @@ label.field{display:inline-flex;align-items:center;gap:6px;color:var(--muted);wh
 .item:hover .h{opacity:.22}
 .item.ms{background:none !important;box-shadow:none;padding:0;color:var(--ink);overflow:visible}
 .item.ms .dia{width:15px;height:15px;flex:0 0 auto;transform:rotate(45deg);border-radius:3px;margin-left:-7px}
-.item.ms .lbl{padding-left:9px;font-size:12px}
+.item.ms .lbl{padding-left:9px;font-size:12px;min-width:0}
 .item.ms.sel{box-shadow:none;outline:2px solid var(--accent);outline-offset:3px;border-radius:4px}
 .ghost{position:absolute;height:var(--rowH);border-radius:7px;border:2px dashed var(--accent);
   background:color-mix(in srgb,var(--accent) 12%,transparent);pointer-events:none;z-index:4}
@@ -179,6 +218,7 @@ kbd{background:var(--chip);border:1px solid var(--line-strong);border-bottom-wid
   <div class="sep"></div>
   <button id="btnTheme" title="Toggle dark mode">&#9686;</button>
   <input type="file" id="fileInput" accept=".html,.htm,.json,text/html,application/json" hidden>
+  <input type="file" id="upgradeInput" accept=".html,.htm,.json,text/html,application/json" multiple hidden>
 </div>
 
 <div class="workspace">
@@ -194,6 +234,7 @@ kbd{background:var(--chip);border:1px solid var(--line-strong);border-bottom-wid
 </div>
 
 <div id="toast"></div>
+<div id="modal" class="modal" hidden></div>
 
 <!--PPTXGEN-->
 <script>
@@ -205,10 +246,17 @@ const PALETTE = ["#3b82f6","#8b5cf6","#ec4899","#f43f5e","#f59e0b","#10b981",
                  "#14b8a6","#0ea5e9","#6366f1","#84cc16","#f97316","#64748b"];
 const GEO = { width:1280, labelW:200, headH:56, rowH:34, rowGap:8, padY:10, titleH:44,
               labelPadY:12, labelIndent:30, nameLH:18, subLH:15, subGap:3,
-              maxNameLines:2, maxSubLines:2 };
+              maxNameLines:2, maxSubLines:2,
+              // width lane captions wrap to — the on-screen label column is laid out
+              // (in CSS, .lanelabel) to give text exactly this much, so both agree
+              labelTextW:150,
+              collapsedH:30 };
 const FONT = { face:'"Segoe UI",Arial,Helvetica,sans-serif' };
 FONT.name = "600 13px " + FONT.face;
 FONT.sub  = "500 11.5px " + FONT.face;
+const APP_VERSION = "1.5.0";   // the tool — shown in the Roadmap menu
+const SCHEMA = 2;              // the saved-roadmap format — see "format versions" below
+
 const STORE = "roadmapBuilder.v2";
 const K_INDEX   = STORE + ".index";          // [{id, name, updatedAt}], newest first
 const K_CURRENT = STORE + ".current";        // id of the roadmap last open
@@ -234,7 +282,7 @@ function sample(){
   const now = new Date();
   const o = now.getFullYear() * 12 + now.getMonth();   // items carry absolute months
   return {
-    id: uid(),
+    id: uid(), schema: SCHEMA,
     title: "Product Roadmap",
     startY: now.getFullYear(), startM: now.getMonth(),
     months: 12,
@@ -264,29 +312,109 @@ function sample(){
 
 function valid(s){ return !!(s && Array.isArray(s.lanes) && Array.isArray(s.items)); }
 
+/* ============================ format versions ============================
+   APP_VERSION is the tool; SCHEMA is the shape of a saved roadmap. A newer tool must
+   open any older roadmap with nothing lost, so every change to the shape bumps SCHEMA
+   and adds one step to MIGRATIONS that lifts the previous shape in place. Steps add or
+   tidy; they never delete anything you wrote. build/upgrade-test.cjs replays roadmaps
+   made by every released version through this and checks the content survives.
+
+   schema 1  everything saved before formats were numbered (Sep 2026 builds):
+             lanes {id, name, color, sub?}; items {id, lane, start, span, label, color,
+             type, row?}; months as absolute numbers, halves allowed.
+   schema 2  lanes can be collapsed; a milestone reserves only its own half-month,
+             so rows that were stacked just to fit milestone labels are let go once.
+   (APP_VERSION and SCHEMA themselves sit with the constants at the top.)            */
+const MIGRATIONS = {
+  1: s => {
+    // milestones used to claim one to three months for their label, so a milestone a
+    // month stacked into a staircase; drop their rows so they settle back together
+    s.items.forEach(it => { if(it.type === "milestone") delete it.row; });
+  }
+};
+
+function formatOf(s){ return Number.isInteger(s && s.schema) && s.schema > 0 ? s.schema : 1; }
+
+/** Bring a roadmap from any earlier format up to SCHEMA, in place. A roadmap from a
+    newer tool is left exactly as it is. Returns null only if it isn't a roadmap. */
+function upgrade(s){
+  if(!valid(s)) return null;
+  if(formatOf(s) > SCHEMA) return s;
+
+  // shape fixes any format can need (hand-edited files, partial exports)
+  const now = new Date();
+  s.id = s.id || uid();
+  if(typeof s.title !== "string") s.title = "Untitled roadmap";
+  if(!Number.isInteger(s.startY)) s.startY = now.getFullYear();
+  if(!Number.isInteger(s.startM) || s.startM < 0 || s.startM > 11) s.startM = now.getMonth();
+  if(!Number.isInteger(s.months) || s.months < 1) s.months = 12;
+  s.lanes.forEach((l, i) => {
+    l.id = l.id || uid();
+    if(typeof l.name !== "string") l.name = "Lane " + (i + 1);
+    l.color = l.color || PALETTE[i % PALETTE.length];
+  });
+  s.items.forEach(it => {
+    it.id = it.id || uid();
+    it.start = Number(it.start); it.span = Number(it.span);
+    if(!isFinite(it.start)) it.start = s.startY * 12 + s.startM;
+    if(!isFinite(it.span) || it.span <= 0) it.span = 1;
+    if(it.type !== "milestone") it.type = "bar";
+    if(typeof it.label !== "string") it.label = "";
+    it.color = it.color || "#3b82f6";
+  });
+  // an item pointing at a lane that no longer exists is kept, in a lane of its own
+  const known = new Set(s.lanes.map(l => l.id));
+  const strays = s.items.filter(it => !known.has(it.lane));
+  if(strays.length){
+    const home = { id:uid(), name:"Unassigned", color:"#64748b" };
+    s.lanes.push(home);
+    strays.forEach(it => { it.lane = home.id; delete it.row; });
+  }
+
+  for(let v = formatOf(s); v < SCHEMA; v++) MIGRATIONS[v](s);
+  s.schema = SCHEMA;
+  return s;
+}
+
+/** What you actually wrote, for telling whether two copies of a roadmap differ.
+    Layout (rows, collapsed lanes) and bookkeeping (save time, format) don't count. */
+function contentKey(s){
+  return JSON.stringify([
+    s.title, s.startY, s.startM, s.months,
+    s.lanes.map(l => [l.id, l.name, l.color, l.sub || ""]),
+    s.items.map(i => [i.id, i.lane, +i.start, +i.span, i.label, i.color, i.type])
+  ]);
+}
+
 function listDocs(){
   try { const l = JSON.parse(LS.get(K_INDEX)); return Array.isArray(l) ? l : []; }
   catch(e){ return []; }
 }
 function readDoc(id){
-  try { const s = JSON.parse(LS.get(K_DOC(id))); return valid(s) ? s : null; }
+  try { return upgrade(JSON.parse(LS.get(K_DOC(id)))); }
   catch(e){ return null; }
 }
 
 let lastSaved = 0, storageOK = true;
 
+/** Write one roadmap into this browser's library (it need not be the open one). */
+function storeDoc(s){
+  s.savedAt = Date.now();
+  s.savedWith = APP_VERSION;
+  const ok = LS.set(K_DOC(s.id), JSON.stringify(s));
+  if(ok){
+    const list = listDocs().filter(d => d.id !== s.id);
+    list.unshift({ id:s.id, name:s.title, updatedAt:s.savedAt });
+    LS.set(K_INDEX, JSON.stringify(list));
+  }
+  return ok;
+}
+
 /** Autosave the open roadmap. Called after every change. */
 function save(){
-  state.savedAt = Date.now();
-  const ok = LS.set(K_DOC(state.id), JSON.stringify(state));
-  if(ok){
-    LS.set(K_CURRENT, state.id);
-    const list = listDocs().filter(d => d.id !== state.id);
-    list.unshift({ id:state.id, name:state.title, updatedAt:state.savedAt });
-    LS.set(K_INDEX, JSON.stringify(list));
-    lastSaved = state.savedAt;
-  }
-  if(ok !== storageOK){ storageOK = ok; }
+  const ok = storeDoc(state);
+  if(ok){ LS.set(K_CURRENT, state.id); lastSaved = state.savedAt; }
+  storageOK = ok;
   markSaved();
 }
 
@@ -303,7 +431,7 @@ function openDoc(id){
 function blankDoc(){
   const now = new Date();
   return {
-    id: uid(), title: "Untitled roadmap",
+    id: uid(), schema: SCHEMA, title: "Untitled roadmap",
     startY: now.getFullYear(), startM: now.getMonth(), months: 12,
     lanes: [1,2,3].map(i => ({ id:uid(), name:"Lane " + i, color:PALETTE[(i-1) % PALETTE.length] })),
     items: []
@@ -331,28 +459,29 @@ function deleteDoc(id){
   toast("Deleted");
 }
 
-/** State read out of a snapshot file, ignoring bookkeeping fields. */
-function sameState(a, b){
-  const strip = s => { const c = { ...s }; delete c.savedAt; return JSON.stringify(c); };
-  return strip(a) === strip(b);
+/** Decide which copy wins when a roadmap arrives from a file that may already be in
+    this browser. Only a real difference in content asks you; when the two say the same
+    thing the browser copy is kept, along with how you had it laid out.
+    Returns { doc, kept } where kept is "new", "same", "file" or "browser". */
+function reconcile(incoming, source){
+  const stored = readDoc(incoming.id);
+  if(!stored) return { doc:incoming, kept:"new" };
+  if(contentKey(stored) === contentKey(incoming)) return { doc:stored, kept:"same" };
+  const useFile = confirm(
+    `"${incoming.title}" is already saved in this browser and differs from this ${source}.\n\n` +
+    `Browser copy: edited ${when(stored.savedAt)}\n` +
+    `This ${source}: saved ${when(incoming.savedAt)}\n\n` +
+    `OK — use the ${source} (replaces the browser copy)\n` +
+    `Cancel — keep the browser copy`);
+  return useFile ? { doc:incoming, kept:"file" } : { doc:stored, kept:"browser" };
 }
 
-/** Take on a roadmap that arrived from a file, without clobbering newer work. */
+/** Open a roadmap that arrived from a file, without clobbering newer work. */
 function adopt(incoming, source){
   if(!valid(incoming)){ toast("That file is not a roadmap"); return; }
-  incoming.id = incoming.id || uid();
-  const stored = readDoc(incoming.id);
-  if(stored && !sameState(stored, incoming)){
-    const keepFile = confirm(
-      `"${incoming.title}" is already saved in this browser and differs from this ${source}.\n\n` +
-      `Browser copy: edited ${when(stored.savedAt)}\n` +
-      `This ${source}: saved ${when(incoming.savedAt)}\n\n` +
-      `OK — use the ${source} (replaces the browser copy)\n` +
-      `Cancel — keep the browser copy`);
-    if(!keepFile){ state = stored; sel = null; render(); toast("Kept the copy in this browser"); return; }
-  }
-  state = incoming; sel = null; save(); render();
-  toast("Loaded " + (source === "file" ? "roadmap" : source));
+  const { doc, kept } = reconcile(incoming, source);
+  state = doc; sel = null; save(); render();
+  toast(kept === "browser" ? "Kept the copy in this browser" : "Loaded roadmap");
 }
 
 function when(ts){
@@ -370,7 +499,7 @@ function embedded(){
   if(!HAS_DOM) return null;
   const el = document.getElementById("roadmap-state");
   if(!el) return null;
-  try { const s = JSON.parse(el.textContent); return valid(s) ? s : null; }
+  try { return upgrade(JSON.parse(el.textContent)); }
   catch(e){ return null; }
 }
 
@@ -385,8 +514,8 @@ function boot(){
 
   // first run in this browser — carry over a v1 autosave if there is one
   try {
-    const old = JSON.parse(LS.get("roadmapBuilder.v1"));
-    if(valid(old)){ old.id = old.id || uid(); state = old; save(); render(); return; }
+    const old = upgrade(JSON.parse(LS.get("roadmapBuilder.v1")));
+    if(old){ state = old; save(); render(); return; }
   } catch(e){}
 
   state = sample(); save(); render();
@@ -418,14 +547,30 @@ function laneOf(id){ return state.lanes.find(l => l.id === id); }
 function itemOf(id){ return state.items.find(i => i.id === id); }
 function itemEnd(it){ return it.start + (it.type === "milestone" ? 1 : it.span); }
 
-/** Space an item claims when stacking — a milestone also needs room for the label
-    that hangs off the right of its diamond. */
+/** Space an item claims when stacking. A milestone claims only its own half-month: its
+    label uses whatever room follows it in the row (see labelRoom) and is shortened
+    rather than pushing its neighbours onto new rows, so a milestone every month sits
+    on one line. A milestone at a bar's start does collide — its label would sit on
+    the bar — but one at a bar's end does not, the usual "phase ends at GA" shape. */
 function footprint(it){
-  if(it.type !== "milestone") return it.start + it.span;
-  return it.start + Math.min(3, 1 + Math.ceil((it.label || "").length / 12));
+  return it.start + (it.type === "milestone" ? STEP : it.span);
 }
 
-/** Assign each item a stacking row inside its lane; returns rows-per-lane map. */
+/** Board pixels a milestone label stops short of the next thing in its row — clear of
+    the next diamond's left tip (about 11px) with a little air. Screen and exports share it. */
+const LABEL_CLEAR = 16;
+
+/** Months of free room to the right of a milestone in its row, for its label. */
+function labelRoom(it){
+  let next = origin() + state.months;
+  for(const o of state.items){
+    if(o !== it && o.lane === it.lane && o.row === it.row && o.start > it.start && o.start < next && visible(o)){
+      next = o.start;
+    }
+  }
+  return next - it.start;
+}
+
 /** Do two items in a lane fight for the same row? */
 function collide(a, b){ return a.start < footprint(b) && b.start < footprint(a); }
 
@@ -542,14 +687,24 @@ function wrapLines(text, maxW, font, maxLines){
   return kept;
 }
 
-/** Wrapped lane caption, and the height the label column needs for it. */
+/** Wrapped lane caption, the height the label column needs for it, and how far down
+    the text starts. A collapsed lane shows only its name, on one line. */
 function laneText(lane){
-  const maxW = GEO.labelW - GEO.labelIndent - 12;
+  const maxW = GEO.labelTextW;
+  if(lane.collapsed){
+    return { name:wrapLines(lane.name, maxW, FONT.name, 1), sub:[],
+             h:GEO.collapsedH, padY:(GEO.collapsedH - GEO.nameLH) / 2 };
+  }
   const name = wrapLines(lane.name, maxW, FONT.name, GEO.maxNameLines);
   const sub  = wrapLines(lane.sub,  maxW, FONT.sub,  GEO.maxSubLines);
   const h = GEO.labelPadY * 2 + Math.max(1, name.length) * GEO.nameLH +
             (sub.length ? GEO.subGap + sub.length * GEO.subLH : 0);
-  return { name, sub, h };
+  return { name, sub, h, padY:GEO.labelPadY };
+}
+
+/** Height of a lane: whichever needs more room, its bars or its caption. */
+function laneH(lane, rows){
+  return lane.collapsed ? GEO.collapsedH : Math.max(laneHeight(rows[lane.id]), laneText(lane).h);
 }
 function rowTop(row){ return GEO.padY + row * (GEO.rowH + GEO.rowGap); }
 function rowAt(offsetY){ return Math.max(0, Math.round((offsetY - GEO.padY) / (GEO.rowH + GEO.rowGap))); }
@@ -589,7 +744,14 @@ function render(){
 
   /* --- header --- */
   const head = el("div","row headwrap");
-  const corner = el("div","corner"); corner.textContent = "Swim lane";
+  const corner = el("div","corner");
+  corner.appendChild(el("span")).textContent = "Swim lane";
+  if(state.lanes.length){
+    const anyOpen = state.lanes.some(l => !l.collapsed);
+    const all = mkBtn(anyOpen ? "Collapse all" : "Expand all", "", foldAll);
+    all.className = "foldall";
+    corner.appendChild(all);
+  }
   const cols2 = el("div","headcols");
 
   const yearRow = el("div","yearrow"); yearRow.style.gridTemplateColumns = cols;
@@ -617,9 +779,13 @@ function render(){
 
   /* --- lanes --- */
   for(const lane of state.lanes){
-    const row = el("div","row lane"); row.dataset.lane = lane.id;
+    const row = el("div","row lane" + (lane.collapsed ? " collapsed" : "")); row.dataset.lane = lane.id;
+    const laneList = state.items.filter(x => x.lane === lane.id && visible(x));
 
     const label = el("div","lanelabel");
+    const fold = mkBtn("", lane.collapsed ? "Expand lane" : "Collapse lane", () => toggleLane(lane.id));
+    fold.className = "fold";
+    fold.appendChild(el("span")).textContent = "▸";
     const dot = el("div","dot"); dot.style.background = lane.color;
     dot.title = "Change lane colour";
     dot.onclick = () => {
@@ -644,7 +810,10 @@ function render(){
       if(v !== (lane.sub || "")){ lane.sub = v; commit(); } else sub.textContent = v;
     };
     sub.onkeydown = e => { if(e.key === "Enter"){ e.preventDefault(); sub.blur(); } };
-    text.append(name, sub);
+    const count = el("div","lanecount");          // shown only while collapsed
+    count.textContent = laneList.length;
+    count.title = laneList.length === 1 ? "1 item in this lane" : laneList.length + " items in this lane";
+    text.append(name, sub, count);
 
     const tools = el("div","lanetools");
     tools.append(
@@ -652,12 +821,11 @@ function render(){
       mkBtn("↓", "Move lane down", () => moveLane(lane.id,  1)),
       mkBtn("×", "Delete lane",    () => delLane(lane.id))
     );
-    label.append(dot, text, tools);
+    label.append(fold, dot, text, tools);
 
-    const track = el("div","track");
+    const track = el("div","track" + (lane.collapsed ? " folded" : ""));
     track.dataset.lane = lane.id;
-    // the lane is as tall as whichever needs more room: its bars or its caption
-    track.style.height = Math.max(laneHeight(rows[lane.id]), laneText(lane).h) + "px";
+    track.style.height = laneH(lane, rows) + "px";
 
     for(let k = 1; k < n; k++){
       const g = el("div","gridline");
@@ -671,9 +839,15 @@ function render(){
       track.appendChild(nl);
     }
 
-    for(const it of state.items.filter(x => x.lane === lane.id && visible(x))) track.appendChild(itemEl(it, n));
-
-    track.addEventListener("pointerdown", e => startCreate(e, track, lane.id, n));
+    if(lane.collapsed){
+      // a miniature of the lane, so you still see when things happen; click to open
+      for(const it of laneList) track.appendChild(miniEl(it, n));
+      track.title = "Expand lane";
+      track.addEventListener("click", () => toggleLane(lane.id));
+    } else {
+      for(const it of laneList) track.appendChild(itemEl(it, n));
+      track.addEventListener("pointerdown", e => startCreate(e, track, lane.id, n));
+    }
     row.append(label, track);
     board.appendChild(row);
   }
@@ -696,15 +870,47 @@ function render(){
   renderInspector();
 }
 
+/** An item as it appears in a collapsed lane: a thin strip, or a small diamond. */
+function miniEl(it, n){
+  const c0 = Math.max(0, col(it)), c1 = Math.min(n, col(it) + it.span);
+  const d = el("div", it.type === "milestone" ? "minims" : "mini");
+  d.style.background = it.color;
+  if(it.type === "milestone"){
+    d.style.left = `calc(${col(it)} * 100% / ${n})`;
+  } else {
+    d.style.left = `calc(${c0} * 100% / ${n} + 2px)`;
+    d.style.width = `calc(${c1 - c0} * 100% / ${n} - 4px)`;
+  }
+  return d;
+}
+
+function toggleLane(id){
+  const lane = laneOf(id);
+  lane.collapsed = !lane.collapsed;
+  if(lane.collapsed && sel && (itemOf(sel) || {}).lane === id) sel = null;
+  commit();
+}
+
+/** Collapse every lane, or — when they are all collapsed already — open them all. */
+function foldAll(){
+  const anyOpen = state.lanes.some(l => !l.collapsed);
+  state.lanes.forEach(l => { l.collapsed = anyOpen; });
+  if(anyOpen) sel = null;
+  commit();
+}
+
 function itemEl(it, n){
   const d = el("div","item" + (it.type === "milestone" ? " ms" : "") + (sel === it.id ? " sel" : ""));
   d.dataset.id = it.id;
+  d.title = it.label;                       // full text when the label is shortened
   d.style.top = rowTop(it.row) + "px";
   const c0 = Math.max(0, col(it)), c1 = Math.min(n, col(it) + it.span);
   d.style.left = `calc(${c0} * 100% / ${n})`;
 
   if(it.type === "milestone"){
     d.style.width = "auto";
+    // the label may use the room up to the next thing in this row, and no more
+    d.style.maxWidth = `calc(${labelRoom(it)} * 100% / ${n} - ${LABEL_CLEAR}px)`;
     const dia = el("div","dia"); dia.style.background = it.color;
     const lbl = el("div","lbl"); lbl.textContent = it.label;
     d.append(dia, lbl);
@@ -1008,9 +1214,20 @@ function layout(){
   let cursor = GEO.titleH + GEO.headH;
   for(const lane of state.lanes){
     const cap = laneText(lane);
-    const h = Math.max(laneHeight(rows[lane.id]), cap.h);
+    const h = laneH(lane, rows);
     L.lanes.push({ id:lane.id, name:lane.name, color:lane.color, y:cursor, h,
-                   nameLines:cap.name, subLines:cap.sub });
+                   nameLines:cap.name, subLines:cap.sub, padY:cap.padY, collapsed:!!lane.collapsed });
+    if(lane.collapsed){
+      // the same miniature the screen shows: thin strips and small diamonds
+      for(const it of state.items.filter(x => x.lane === lane.id && visible(x))){
+        const c0 = Math.max(0, col(it)), c1 = Math.min(n, col(it) + it.span);
+        L.items.push({ type:it.type, mini:true, color:it.color, label:"",
+                       x:GEO.labelW + c0 * colW + 2, w:Math.max(4, (c1 - c0) * colW - 4),
+                       y:cursor + h/2 - 3, h:6, cx:GEO.labelW + col(it) * colW });
+      }
+      cursor += h;
+      continue;
+    }
     for(const it of state.items.filter(x => x.lane === lane.id && visible(x))){
       const top = cursor + rowTop(it.row);
       const c0 = Math.max(0, col(it)), c1 = Math.min(n, col(it) + it.span);
@@ -1020,7 +1237,10 @@ function layout(){
         type:it.type, label:it.label, color:it.color, clipL, clipR,
         x:GEO.labelW + c0 * colW + ml,
         w:Math.max(10, (it.type === "milestone" ? 1 : c1 - c0) * colW - ml - mr),
-        y:top, h:GEO.rowH, cx:GEO.labelW + col(it) * colW
+        y:top, h:GEO.rowH, cx:GEO.labelW + col(it) * colW,
+        // a milestone label starts 13px right of the diamond's centre and stops
+        // LABEL_CLEAR short of the next thing in its row
+        textW: it.type === "milestone" ? labelRoom(it) * colW - 13 - LABEL_CLEAR : 0
       });
     }
     cursor += h;
@@ -1071,9 +1291,9 @@ function drawCanvas(scale){
   for(const lane of L.lanes){
     x.strokeStyle = "#dfe3e8"; x.lineWidth = 1;
     x.beginPath(); x.moveTo(0, Math.round(lane.y)+.5); x.lineTo(L.width, Math.round(lane.y)+.5); x.stroke();
-    x.fillStyle = lane.color; roundRect(x, 13, lane.y + GEO.labelPadY + 5, 9, 9, 2.5); x.fill();
+    x.fillStyle = lane.color; roundRect(x, 13, lane.y + lane.padY + 5, 9, 9, 2.5); x.fill();
 
-    let ty = lane.y + GEO.labelPadY;
+    let ty = lane.y + lane.padY;
     x.fillStyle = "#15181d"; x.font = FONT.name;
     lane.nameLines.forEach(line => { x.fillText(line, GEO.labelIndent, ty + 13); ty += GEO.nameLH; });
     if(lane.subLines.length){
@@ -1094,13 +1314,21 @@ function drawCanvas(scale){
 
   // items
   for(const it of L.items){
+    if(it.mini){
+      x.save(); x.globalAlpha = .85; x.fillStyle = it.color;
+      if(it.type === "milestone"){
+        x.translate(it.cx, it.y + 3); x.rotate(Math.PI/4); roundRect(x, -4, -4, 8, 8, 2); x.fill();
+      } else { roundRect(x, it.x, it.y, it.w, it.h, 3); x.fill(); }
+      x.restore();
+      continue;
+    }
     if(it.type === "milestone"){
       x.save();
       x.translate(it.cx, it.y + it.h/2); x.rotate(Math.PI/4);
       x.fillStyle = it.color; roundRect(x, -7.5, -7.5, 15, 15, 3); x.fill();
       x.restore();
       x.fillStyle = "#15181d"; x.font = "600 12px " + F; x.textBaseline = "middle";
-      x.fillText(it.label, it.cx + 13, it.y + it.h/2);
+      if(it.textW >= 12) x.fillText(ellipsis(x, it.label, it.textW), it.cx + 13, it.y + it.h/2);
       x.textBaseline = "alphabetic";
     } else {
       const rl = it.clipL ? 0 : 7, rr = it.clipR ? 0 : 7;
@@ -1162,65 +1390,147 @@ async function copyPng(){
 
 /** A copy of this whole tool with the current roadmap baked in: open the file
     later (or send it to someone) and it comes back up exactly as it is now. */
-function saveHtml(){
+/** This whole tool with one roadmap baked in, as the text of an .html file. Open it
+    later (or send it on) and that roadmap comes back up exactly as it was. */
+function snapshotHtml(s){
   const doc = document.documentElement.cloneNode(true);
-  const q = s => doc.querySelector(s);
+  const q = sel => doc.querySelector(sel);
 
   // drop everything the app paints at runtime, so the file stays the size of the tool
   q("#board").innerHTML = "";
   q("#inspector").innerHTML = "";
   q("#title").textContent = "";
-  const clear = ["#offscreen", "#toast", "#saveState"];
-  clear.forEach(s => { const n = q(s); if(n){ n.textContent = ""; n.className = n.id === "toast" ? "" : n.className; } });
-  const pop = q("#filePop"); if(pop){ pop.innerHTML = ""; pop.hidden = true; }
+  ["#offscreen", "#saveState"].forEach(sel => { const n = q(sel); if(n) n.textContent = ""; });
+  const t = q("#toast"); if(t){ t.textContent = ""; t.className = ""; }
+  ["#filePop", "#modal"].forEach(sel => { const n = q(sel); if(n){ n.innerHTML = ""; n.hidden = true; } });
 
   const prev = q("#roadmap-state"); if(prev) prev.remove();
   const tag = doc.ownerDocument.createElement("script");
   tag.id = "roadmap-state";
   tag.type = "application/json";
   // a closing script tag inside the JSON would end the tag early, so escape every "<"
-  tag.textContent = JSON.stringify({ ...state, savedAt: Date.now() }).replace(/</g, "\\u003c");
-  q("body").appendChild(tag);
+  tag.textContent = JSON.stringify({ ...s, savedAt: Date.now(), savedWith: APP_VERSION })
+                        .replace(/</g, "\u003c");
+  q("head").appendChild(tag);          // ahead of the tool's script, so it is there at start-up
+  return "<!doctype html>\n" + doc.outerHTML;
+}
 
-  download(new Blob(["<!doctype html>\n" + doc.outerHTML], { type:"text/html" }), filename("html"));
+function saveHtml(){
+  download(new Blob([snapshotHtml(state)], { type:"text/html" }), filename("html"));
   toast("Saved — open that file any time to carry on");
 }
 
 function saveJson(){
-  download(new Blob([JSON.stringify({ ...state, savedAt: Date.now() }, null, 2)],
+  download(new Blob([JSON.stringify({ ...state, savedAt: Date.now(), savedWith: APP_VERSION }, null, 2)],
                     { type:"application/json" }), filename("json"));
   toast("Saved to your downloads");
 }
 
-function openFile(file){
-  const r = new FileReader();
-  r.onload = () => {
-    const text = String(r.result);
-    let incoming = null;
-    if(/^\s*[{[]/.test(text)){
-      try { incoming = JSON.parse(text); } catch(e){}
-    } else {
-      // A roadmap saved as HTML. Parse it as a document rather than pattern-matching
-      // the text: this file's own source contains that same pattern, and DOMParser
-      // reads the markup without running any of the scripts in it.
-      try {
-        const el = new DOMParser().parseFromString(text, "text/html")
-                                  .getElementById("roadmap-state");
-        if(el) incoming = JSON.parse(el.textContent);
-      } catch(e){}
-    }
-    if(!valid(incoming)){ toast("No roadmap found in that file"); return; }
-    adopt(incoming, "file");
-  };
-  r.readAsText(file);
+/** The roadmap inside a saved .html or .json file, exactly as stored (not yet
+    upgraded), or null if there is none. */
+function readRoadmapFile(file){
+  return new Promise(resolve => {
+    const r = new FileReader();
+    r.onerror = () => resolve(null);
+    r.onload = () => {
+      const text = String(r.result);
+      let found = null;
+      if(/^\s*[{[]/.test(text)){
+        try { found = JSON.parse(text); } catch(e){}
+      } else {
+        // A roadmap saved as HTML. Parse it as a document rather than pattern-matching
+        // the text: the tool's own source contains the same pattern, and DOMParser
+        // reads the markup without running any of the scripts in it.
+        try {
+          const el = new DOMParser().parseFromString(text, "text/html").getElementById("roadmap-state");
+          if(el) found = JSON.parse(el.textContent);
+        } catch(e){}
+      }
+      resolve(valid(found) ? found : null);
+    };
+    r.readAsText(file);
+  });
+}
+
+async function openFile(file){
+  const incoming = upgrade(await readRoadmapFile(file));
+  if(!incoming){ toast("No roadmap found in that file"); return; }
+  adopt(incoming, "file");
+}
+
+/** What a roadmap holds, for showing that an upgrade carried everything across. */
+function tally(s){
+  return { lanes:s.lanes.length, items:s.items.filter(i => i.type !== "milestone").length,
+           milestones:s.items.filter(i => i.type === "milestone").length,
+           notes:s.lanes.filter(l => l.sub).length };
+}
+const sameTally = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+/** Bring roadmaps saved by older versions up to date: each one is upgraded, kept in
+    this browser, and handed back as a fresh .html made with this version. The original
+    files are never touched — a page can't write over them — so they stay as backups. */
+async function upgradeFiles(files){
+  const results = [];
+  for(const f of files){
+    const r = { file:f.name };
+    results.push(r);
+    const raw = await readRoadmapFile(f);
+    if(!raw){ r.error = "no roadmap found in this file"; continue; }
+    r.from = formatOf(raw);
+    r.savedWith = raw.savedWith || "";
+    if(r.from > SCHEMA){ r.error = "saved by a newer version than this one — open it with the newest roadmap.html"; continue; }
+    const before = tally(raw);
+    const { doc, kept } = reconcile(upgrade(raw), "file");
+    storeDoc(doc);
+    if(doc.id === state.id) state = doc;
+    r.title = doc.title; r.kept = kept; r.tally = tally(doc);
+    r.intact = kept === "browser" || sameTally(before, r.tally);
+    download(new Blob([snapshotHtml(doc)], { type:"text/html" }), f.name.replace(/\.(json|html?)$/i, "") + ".html");
+    await new Promise(res => setTimeout(res, 350));   // browsers drop rapid back-to-back downloads
+  }
+  render();
+  showUpgradeReport(results);
+}
+
+function showUpgradeReport(results){
+  const ok = results.filter(r => !r.error);
+  const plural = (n, w) => n + " " + w + (n === 1 ? "" : "s");
+  const rows = results.map(r => {
+    if(r.error) return `<li class="bad"><b>${escapeHtml(r.file)}</b><span>Not upgraded — ${escapeHtml(r.error)}.</span></li>`;
+    const t = r.tally;
+    const what = [plural(t.lanes, "lane"), plural(t.items, "bar"), plural(t.milestones, "milestone")]
+                   .concat(t.notes ? [plural(t.notes, "lane note")] : []).join(" · ");
+    const from = r.from < SCHEMA ? `from ${r.savedWith ? "version " + escapeHtml(r.savedWith) : "an earlier version"}` : "already current";
+    const note = r.kept === "browser" ? " You chose the copy already in this browser."
+               : r.kept === "same" ? " Matched the copy already in this browser."
+               : "";
+    return `<li><b>${escapeHtml(r.title)}</b><span>${what} — ${r.intact ? "all carried across" : "check this one"} (${from}).${note}</span></li>`;
+  }).join("");
+
+  const box = document.getElementById("modal");
+  box.innerHTML = `<div class="mbox" role="dialog" aria-modal="true">
+      <h2>${ok.length ? `Upgraded ${plural(ok.length, "roadmap")} to version ${APP_VERSION}` : "Nothing upgraded"}</h2>
+      <ul class="mlist">${rows}</ul>
+      ${ok.length ? `<p>A fresh <b>.html</b> of each is in your downloads, and each is now in this browser's
+         <b>Roadmap ▾</b> list too. Your original files are untouched — keep them until you're happy
+         with the new ones.</p>` : ""}
+      <div class="mfoot"><button class="primary" id="modalDone">Done</button></div>
+    </div>`;
+  box.hidden = false;
+  const done = document.getElementById("modalDone");
+  done.onclick = () => { box.hidden = true; box.innerHTML = ""; };
+  done.focus();
 }
 
 /* ============================ file menu ============================ */
 function markSaved(){
   const n = HAS_DOM && document.getElementById("saveState");
   if(!n) return;
-  n.textContent = storageOK ? "Saved " + when(lastSaved) : "Not saved — this browser is blocking storage";
-  n.classList.toggle("warn", !storageOK);
+  const newer = formatOf(state) > SCHEMA;
+  n.textContent = !storageOK ? "Not saved — this browser is blocking storage"
+                : newer ? "Made with a newer version — open it in the newest roadmap.html to edit safely"
+                : "Saved " + when(lastSaved);
+  n.classList.toggle("warn", !storageOK || newer);
 }
 
 function closeMenu(){
@@ -1250,6 +1560,7 @@ function renderMenu(){
   act("Save as HTML", "the tool + this roadmap in one file", saveHtml);
   act("Save as JSON", "just the data", saveJson);
   act("Open a saved file…", "", () => document.getElementById("fileInput").click());
+  act("Upgrade older files…", "bring old saves up to date", () => document.getElementById("upgradeInput").click());
 
   const docs = listDocs();
   sep(`In this browser (${docs.length})`);
@@ -1266,6 +1577,10 @@ function renderMenu(){
     row.append(open, del);
     pop.appendChild(row);
   });
+
+  const ver = el("div","mver");
+  ver.textContent = `OpenRoadmap ${APP_VERSION} · roadmap format ${SCHEMA}`;
+  pop.appendChild(ver);
 }
 
 function escapeHtml(s){
@@ -1322,18 +1637,18 @@ function exportPptx(){
   L.lanes.forEach(lane => {
     slide.addShape(pptx.ShapeType.line, { x:px(0), y:py(lane.y), w:L.width*s, h:0,
       line:{ color:"DFE3E8", width:0.75 } });
-    slide.addShape(pptx.ShapeType.rect, { x:px(13), y:py(lane.y + GEO.labelPadY + 5), w:9*s, h:9*s,
+    slide.addShape(pptx.ShapeType.rect, { x:px(13), y:py(lane.y + lane.padY + 5), w:9*s, h:9*s,
       fill:{ color:hx(lane.color) }, line:{ type:"none" } });
 
     const nameH = lane.nameLines.length * GEO.nameLH;
     slide.addText(lane.nameLines.join("\n"),
-      { x:px(GEO.labelIndent - 1), y:py(lane.y + GEO.labelPadY - 1), w:(L.labelW - GEO.labelIndent - 8)*s,
+      { x:px(GEO.labelIndent - 1), y:py(lane.y + lane.padY - 1), w:(L.labelW - GEO.labelIndent - 8)*s,
         h:Math.max(nameH, GEO.nameLH)*s, fontSize:10.5, bold:true, color:"15181D",
         fontFace:"Segoe UI", valign:"top", margin:0, wrap:true, lineSpacingMultiple:0.95 });
 
     if(lane.subLines.length){
       slide.addText(lane.subLines.join("\n"),
-        { x:px(GEO.labelIndent - 1), y:py(lane.y + GEO.labelPadY + nameH + GEO.subGap - 1),
+        { x:px(GEO.labelIndent - 1), y:py(lane.y + lane.padY + nameH + GEO.subGap - 1),
           w:(L.labelW - GEO.labelIndent - 8)*s, h:lane.subLines.length * GEO.subLH * s,
           fontSize:9, color:"7C8494", fontFace:"Segoe UI", valign:"top", margin:0,
           wrap:true, lineSpacingMultiple:0.95 });
@@ -1347,11 +1662,28 @@ function exportPptx(){
 
   // items
   L.items.forEach(it => {
+    if(it.mini){
+      if(it.type === "milestone"){
+        slide.addShape(pptx.ShapeType.diamond, { x:px(it.cx)-4*s, y:py(it.y+3)-4*s, w:8*s, h:8*s,
+          fill:{ color:hx(it.color), transparency:15 }, line:{ type:"none" } });
+      } else {
+        slide.addShape(pptx.ShapeType.roundRect, { x:px(it.x), y:py(it.y), w:it.w*s, h:it.h*s, rectRadius:0.03,
+          fill:{ color:hx(it.color), transparency:15 }, line:{ type:"none" } });
+      }
+      return;
+    }
     if(it.type === "milestone"){
       slide.addShape(pptx.ShapeType.diamond, { x:px(it.cx)-7*s, y:py(it.y+it.h/2)-7*s, w:14*s, h:14*s,
         fill:{ color:hx(it.color) }, line:{ type:"none" } });
-      slide.addText(it.label, { x:px(it.cx)+9*s, y:py(it.y), w:1.6, h:it.h*s, fontSize:9.5, bold:true,
-        color:"15181D", fontFace:"Segoe UI", valign:"middle", margin:0 });
+      // shorten the label to its room, measured at the size PowerPoint will draw it
+      const ptPx = 9.5 / (72 * s);              // 9.5pt expressed in board pixels
+      const font = `600 ${ptPx}px ${FONT.face}`;
+      const room = it.textW + 4;
+      if(it.textW >= 12){
+        const text = textWidth(it.label, font) <= room ? it.label : clipText(it.label, room, font);
+        slide.addText(text, { x:px(it.cx)+9*s, y:py(it.y), w:room*s, h:it.h*s, fontSize:9.5, bold:true,
+          color:"15181D", fontFace:"Segoe UI", valign:"middle", margin:0, wrap:false });
+      }
     } else {
       slide.addText(it.label, {
         shape: pptx.ShapeType.roundRect, rectRadius:0.06,
@@ -1394,13 +1726,23 @@ document.getElementById("fileInput").onchange = e => {
   if(f) openFile(f);
   e.target.value = "";
 };
+document.getElementById("upgradeInput").onchange = e => {
+  const files = [...e.target.files];
+  e.target.value = "";
+  if(files.length) upgradeFiles(files);
+};
 document.getElementById("fileBtn").onclick = e => {
   e.stopPropagation();
   const pop = document.getElementById("filePop");
   if(pop.hidden){ renderMenu(); pop.hidden = false; } else pop.hidden = true;
 };
 document.addEventListener("pointerdown", e => { if(!e.target.closest(".menu")) closeMenu(); });
-document.addEventListener("keydown", e => { if(e.key === "Escape") closeMenu(); });
+document.addEventListener("keydown", e => {
+  if(e.key !== "Escape") return;
+  closeMenu();
+  const m = document.getElementById("modal");
+  if(m && !m.hidden){ m.hidden = true; m.innerHTML = ""; }
+});
 
 document.getElementById("btnTheme").onclick = () => {
   theme = theme === "dark" ? "light" : "dark";
@@ -1408,15 +1750,21 @@ document.getElementById("btnTheme").onclick = () => {
   document.documentElement.dataset.theme = theme;
 };
 
-// dropping a saved .html/.json onto the window opens it
+// dropping one saved .html/.json onto the window opens it; dropping several upgrades them all
 document.addEventListener("dragover", e => { e.preventDefault(); });
 document.addEventListener("drop", e => {
-  const f = e.dataTransfer && e.dataTransfer.files[0];
-  if(f){ e.preventDefault(); openFile(f); }
+  const files = e.dataTransfer ? [...e.dataTransfer.files] : [];
+  if(!files.length) return;
+  e.preventDefault();
+  if(files.length === 1) openFile(files[0]); else upgradeFiles(files);
 });
 
 document.documentElement.dataset.theme = theme;
-boot();
+// Start once the whole page has loaded. A roadmap saved as HTML by versions before 1.5
+// sits *after* this script, and starting straight away missed it: the file then opened
+// whatever this browser had open last instead of its own roadmap.
+if(document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
+else boot();
 setInterval(markSaved, 30000);       // keep the "saved 5 min ago" line honest
 }
 </script>
