@@ -75,7 +75,7 @@ body{margin:0;background:var(--bg);color:var(--ink);
 #title:focus{border-color:var(--accent);background:var(--bg)}
 .sep{width:1px;height:22px;background:var(--line);margin:0 2px}
 .spacer{flex:1}
-button,select,input[type=month],input[type=number],input[type=text]{
+button,select,input[type=month],input[type=number],input[type=text],input[type=url]{
   font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line-strong);
   border-radius:7px;padding:5px 9px;cursor:pointer;transition:background .12s,border-color .12s}
 button:hover,select:hover{background:var(--chip)}
@@ -188,6 +188,18 @@ label.field{display:inline-flex;align-items:center;gap:6px;color:var(--muted);wh
 .seg button{flex:1;border:none;border-radius:0;background:var(--panel)}
 .seg button.on{background:var(--accent);color:#fff}
 .empty{color:var(--muted);font-size:12px;line-height:1.7}
+.insdetails .msep{margin:4px 0 10px}
+.f textarea{width:100%;min-height:76px;max-height:320px;resize:vertical;field-sizing:content;
+  font:inherit;font-size:12.5px;line-height:1.5;color:var(--ink);background:var(--panel);
+  border:1px solid var(--line-strong);border-radius:7px;padding:6px 9px}
+.f textarea:focus,.f input:focus{outline:none;border-color:var(--accent)}
+.linkrow{display:flex;gap:6px;align-items:center}
+.linkrow input{flex:1;min-width:0}
+.linkgo{flex:0 0 auto;font-size:12px;font-weight:600;color:var(--accent);text-decoration:none;
+  padding:5px 8px;border:1px solid var(--line-strong);border-radius:7px;white-space:nowrap}
+.linkgo:hover{background:var(--chip)}
+.linknote{font-size:11px;color:#e5484d;margin-top:4px}
+.linknote:empty{display:none}
 .danger{color:#e5484d;width:100%}
 .danger:hover{background:#e5484d;color:#fff;border-color:#e5484d}
 kbd{background:var(--chip);border:1px solid var(--line-strong);border-bottom-width:2px;border-radius:4px;
@@ -259,8 +271,8 @@ const GEO = { width:1280, labelW:200, headH:56, rowH:34, rowGap:8, padY:10, titl
 const FONT = { face:'"Segoe UI",Arial,Helvetica,sans-serif' };
 FONT.name = "600 13px " + FONT.face;
 FONT.sub  = "500 11.5px " + FONT.face;
-const APP_VERSION = "1.5.0";   // the tool — shown in the Roadmap menu
-const SCHEMA = 2;              // the saved-roadmap format — see "format versions" below
+const APP_VERSION = "1.6.0";   // the tool — shown in the Roadmap menu
+const SCHEMA = 3;              // the saved-roadmap format — see "format versions" below
 
 const STORE = "roadmapBuilder.v2";
 const K_INDEX   = STORE + ".index";          // [{id, name, updatedAt}], newest first
@@ -329,13 +341,18 @@ function valid(s){ return !!(s && Array.isArray(s.lanes) && Array.isArray(s.item
              type, row?}; months as absolute numbers, halves allowed.
    schema 2  lanes can be collapsed; a milestone reserves only its own half-month,
              so rows that were stacked just to fit milestone labels are let go once.
+   schema 3  items can carry a description and a link (desc, url) — shown only in the
+             item panel, never on the board or in exports.
    (APP_VERSION and SCHEMA themselves sit with the constants at the top.)            */
 const MIGRATIONS = {
   1: s => {
     // milestones used to claim one to three months for their label, so a milestone a
     // month stacked into a staircase; drop their rows so they settle back together
     s.items.forEach(it => { if(it.type === "milestone") delete it.row; });
-  }
+  },
+  // nothing to convert: older items simply have no description or link yet. The number
+  // still moves so that 1.5 warns before editing a roadmap whose details it can't show
+  2: s => {}
 };
 
 function formatOf(s){ return Number.isInteger(s && s.schema) && s.schema > 0 ? s.schema : 1; }
@@ -365,6 +382,10 @@ function upgrade(s){
     if(!isFinite(it.span) || it.span <= 0) it.span = 1;
     if(it.type !== "milestone") it.type = "bar";
     if(typeof it.label !== "string") it.label = "";
+    for(const k of ["desc", "url"]){
+      if(it[k] == null) delete it[k];
+      else if(typeof it[k] !== "string") it[k] = String(it[k]);
+    }
     it.color = it.color || "#3b82f6";
   });
   // an item pointing at a lane that no longer exists is kept, in a lane of its own
@@ -387,7 +408,7 @@ function contentKey(s){
   return JSON.stringify([
     s.title, s.startY, s.startM, s.months,
     s.lanes.map(l => [l.id, l.name, l.color, l.sub || ""]),
-    s.items.map(i => [i.id, i.lane, +i.start, +i.span, i.label, i.color, i.type])
+    s.items.map(i => [i.id, i.lane, +i.start, +i.span, i.label, i.color, i.type, i.desc || "", i.url || ""])
   ]);
 }
 
@@ -1148,10 +1169,59 @@ function renderInspector(){
     return g;
   })()));
 
+  // details that live only here — never drawn on the board or in exports
+  const details = el("div","insdetails");
+  details.appendChild(el("div","msep")).textContent = "Details · only shown here";
+
+  details.appendChild(field("Description", (() => {
+    const t = document.createElement("textarea");
+    t.id = "insDesc"; t.rows = 4; t.value = it.desc || "";
+    t.placeholder = "Scope, owner, dependencies, open questions…";
+    t.oninput = () => { if(t.value.trim()) it.desc = t.value; else delete it.desc; save(); };
+    return t;
+  })()));
+
+  details.appendChild(field("Link", (() => {
+    const wrap = el("div","linkrow");
+    const i = document.createElement("input");
+    i.type = "url"; i.id = "insUrl"; i.value = it.url || "";
+    i.placeholder = "https://… ticket, spec, doc";
+    i.spellcheck = false;
+    const go = document.createElement("a");
+    go.className = "linkgo"; go.textContent = "Open ↗";
+    go.target = "_blank"; go.rel = "noopener noreferrer";
+    const note = el("div","linknote");
+    const sync = () => {
+      const href = safeUrl(i.value);
+      go.hidden = !href;
+      if(href){ go.href = href; go.title = href; } else go.removeAttribute("href");
+      note.textContent = i.value.trim() && !href ? "Only web (http, https) and email links can be opened." : "";
+    };
+    i.oninput = () => { const v = i.value.trim(); if(v) it.url = v; else delete it.url; save(); sync(); };
+    sync();
+    wrap.append(i, go);
+    const col = el("div"); col.append(wrap, note);
+    return col;
+  })()));
+  box.appendChild(details);
+
   const del = document.createElement("button");
   del.className = "danger"; del.textContent = "Delete item";
   del.onclick = () => { state.items = state.items.filter(i => i.id !== it.id); sel = null; commit(); };
   box.appendChild(del);
+}
+
+/** A link that is safe to open: web and email addresses only, with https:// added when
+    it is left off. Anything else — javascript:, data:, file paths — gives null, because a
+    roadmap file can come from someone else and a link must not run code in this page. */
+function safeUrl(raw){
+  const t = String(raw || "").trim();
+  if(!t) return null;
+  const hasScheme = /^[a-z][a-z0-9+.-]*:/i.test(t) && !/^[^:]+:\d/.test(t);   // "host:8080" is not a scheme
+  try {
+    const u = new URL(hasScheme ? t : "https://" + t);
+    return ["http:", "https:", "mailto:"].includes(u.protocol) ? u.href : null;
+  } catch(e){ return null; }
 }
 
 function field(labelText, node){
@@ -1395,6 +1465,16 @@ async function copyPng(){
 
 /** A copy of this whole tool with the current roadmap baked in: open the file
     later (or send it to someone) and it comes back up exactly as it is now. */
+/** A roadmap as JSON that is safe to put inside a script tag. A closing script tag or an
+    HTML comment opener in a label or description would otherwise end the tag early and
+    break the saved file, so every less-than sign is written as the JSON escape for it,
+    which JSON.parse turns straight back. The replacement must be the six characters
+    backslash-u-0-0-3-c: written with a single backslash in source it would be the
+    less-than sign itself and silently escape nothing (1.5.0 shipped exactly that). */
+function embedJson(s){
+  return JSON.stringify(s).replace(/</g, "\\u003c");
+}
+
 /** This whole tool with one roadmap baked in, as the text of an .html file. Open it
     later (or send it on) and that roadmap comes back up exactly as it was. */
 function snapshotHtml(s){
@@ -1413,9 +1493,7 @@ function snapshotHtml(s){
   const tag = doc.ownerDocument.createElement("script");
   tag.id = "roadmap-state";
   tag.type = "application/json";
-  // a closing script tag inside the JSON would end the tag early, so escape every "<"
-  tag.textContent = JSON.stringify({ ...s, savedAt: Date.now(), savedWith: APP_VERSION })
-                        .replace(/</g, "\u003c");
+  tag.textContent = embedJson({ ...s, savedAt: Date.now(), savedWith: APP_VERSION });
   q("head").appendChild(tag);          // ahead of the tool's script, so it is there at start-up
   return "<!doctype html>\n" + doc.outerHTML;
 }
@@ -1450,11 +1528,25 @@ function readRoadmapFile(file){
           const el = new DOMParser().parseFromString(text, "text/html").getElementById("roadmap-state");
           if(el) found = JSON.parse(el.textContent);
         } catch(e){}
+        if(!valid(found)) found = recover150(text);
       }
       resolve(valid(found) ? found : null);
     };
     r.readAsText(file);
   });
+}
+
+/** Rescue a file saved by build 1.5.0, which forgot to escape "<" in the saved data: text
+    containing a closing script tag cut the data short when the page was read. That build
+    always wrote the data last in <head>, so the full text still runs, untouched, from the
+    data tag's opening to the close of the head — read it there, bypassing the HTML parser. */
+function recover150(text){
+  const open = '<script id="roadmap-state" type="application/json">';
+  const close = "<\/script><\/head>";
+  const a = text.indexOf(open);
+  const b = a < 0 ? -1 : text.indexOf(close, a);
+  if(b < 0) return null;
+  try { return JSON.parse(text.slice(a + open.length, b)); } catch(e){ return null; }
 }
 
 async function openFile(file){

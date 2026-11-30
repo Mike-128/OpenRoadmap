@@ -19,6 +19,7 @@ internet). Everything you do autosaves in that browser.
 | Mid-month | positions snap to half a month, so a bar can start mid-October; the inspector reads "mid-Oct 26" / "end of Oct 26" |
 | Reorder | drag a bar up or down to change its position within the lane; bars it lands on move aside |
 | Edit | click a bar — label, lane, start, end, bar-vs-milestone and colour are on the right |
+| Details | under the same panel: a multi-line **description** and a **link** (ticket, spec, doc) with an Open button. They live only in that panel — never on the board or in the PNG/PowerPoint. Links open only if they are web (http, https) or email addresses |
 | Delete | `Del` with a bar selected, or the button in the panel |
 | Lanes | `+ Lane`, click a name to rename, hover a lane for ↑ ↓ ×, click its dot to recolour |
 | Lane note | click under a lane name to add a subtitle — owner, team, whatever; it shows in the exports too |

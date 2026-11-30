@@ -19,12 +19,25 @@ const app = blocks[blocks.length - 1];
 if (!app || !app.includes("exportPptx")) throw new Error("app script not found");
 vm.runInThisContext(app);
 
+// an item's description and link belong to the item panel only — they must never
+// reach an export
+const PRIVATE = ["PRIVATE-DESCRIPTION-7f3a", "private-link-7f3a.example.com"];
+state.items[0].desc = PRIVATE[0] + "\nsecond line";
+state.items[0].url = "https://" + PRIVATE[1] + "/ticket";
+
 // Capture the deck instead of downloading it.
 PptxGenJS.prototype.writeFile = function (props) {
   return this.write("nodebuffer").then(buf => {
     fs.writeFileSync(path.join(outDir, props.fileName), buf);
     console.log("wrote", props.fileName, (buf.length / 1024).toFixed(1) + " KB");
-    return props.fileName;
+    // the deck is zipped; the JSZip bundled with PptxGenJS reads it back
+    return JSZip.loadAsync(buf).then(zip => Promise.all(
+      Object.values(zip.files).filter(f => !f.dir).map(f => f.async("string")))).then(parts => {
+      const leaked = PRIVATE.filter(p => parts.some(t => t.includes(p)));
+      if (leaked.length) { console.log("FAIL  item details leaked into the deck: " + leaked.join(", ")); process.exitCode = 1; }
+      else console.log("item description and link kept out of the deck  ✓");
+      return props.fileName;
+    });
   });
 };
 
@@ -48,4 +61,5 @@ state.lanes[3].collapsed = true;
 
 const L = layout();
 console.log("layout:", JSON.stringify({ w: L.width, h: L.height, lanes: L.lanes.length, items: L.items.length }));
+if (PRIVATE.some(p => JSON.stringify(L).includes(p))) { console.log("FAIL  item details reached the export layout"); process.exitCode = 1; }
 exportPptx();

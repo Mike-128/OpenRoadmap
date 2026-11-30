@@ -151,5 +151,54 @@ console.log("\nedge cases");
   console.log("  text numbers read, orphaned item kept in an Unassigned lane" + (fine ? "  ✓" : ""));
 }
 
+{
+  // descriptions and links ride along untouched, and editing one counts as a change
+  const desc = "Scope: SSO for the top 20 accounts.\nOwner: Dana\n\nDepends on <the> audit log & retention work.";
+  const withDetails = { title: "Details", startY: 2026, startM: 0, months: 12,
+    lanes: [{ id: "a", name: "A", color: "#111" }],
+    items: [{ id: "x", lane: "a", start: 24315, span: 2, label: "SSO", color: "#111", type: "bar",
+              desc, url: "https://jira.example.com/browse/PLAT-12" }] };
+  const kept = JSON.parse(current(`state = upgrade(${JSON.stringify(withDetails)}); packRows(); layout(); JSON.stringify(state)`)).items[0];
+  const keptOk = kept.desc === desc && kept.url === withDetails.items[0].url;
+  check(keptOk, "description (multi-line) and link survive opening and layout");
+
+  const edited = JSON.parse(JSON.stringify(withDetails)); edited.items[0].desc += " (updated)";
+  const differs = current(`contentKey(${JSON.stringify(withDetails)}) !== contentKey(${JSON.stringify(edited)})`);
+  check(differs, "a changed description counts as a content change, so the two copies are not silently merged");
+  console.log("  multi-line description and link kept; editing one counts as a change" + (keptOk && differs ? "  ✓" : ""));
+}
+
+{
+  // The tool's own escaping for "Save as HTML": text that looks like markup must not be
+  // able to end the data block early. (The upgrade replays above wrap files with this
+  // test's own escaping, so they can't catch a fault in the tool's — this does.)
+  const nasty = { title: "a </script> b", lanes: [{ id: "a", name: "<!-- x", color: "#111", sub: "</SCRIPT >" }],
+                  items: [{ id: "x", lane: "a", start: 1, span: 1, label: "<script>", desc: "line\n</script>\n<!--", color: "#111", type: "bar" }] };
+  const embedded = current(`embedJson(${JSON.stringify(nasty)})`);
+  const safe = !embedded.includes("<") && JSON.stringify(JSON.parse(embedded)) === JSON.stringify(nasty);
+  check(safe, "Save as HTML escaping: no '<' left in the saved data, and it reads back identical");
+  console.log("  text that looks like markup can't break a saved .html" + (safe ? "  ✓" : ""));
+}
+{
+  // Build 1.5.0 forgot that escaping, so a label or note containing a closing script tag
+  // cut its saved data short. Rebuild such a file from that build's own roadmap.html and
+  // check the current tool rescues the full roadmap from it.
+  let built150 = "";
+  try { built150 = git("show", "065a1e4:roadmap.html"); } catch (e) {}
+  if (built150) {
+    const lost = { id: "r150", schema: 2, title: "Saved by 1.5.0", startY: 2026, startM: 10, months: 12,
+                   lanes: [{ id: "a", name: "Platform", color: "#111", sub: "owner <Dana>" }],
+                   items: [{ id: "x", lane: "a", start: 24322, span: 3, label: "Embed </script> rework", color: "#111", type: "bar" },
+                           { id: "y", lane: "a", start: 24323, span: 1, label: "Docs <!-- draft", color: "#111", type: "bar" }] };
+    const tag = '<script id="roadmap-state" type="application/json">' + JSON.stringify(lost) + "</" + "script>";
+    const at = built150.indexOf("</head>");
+    const file = built150.slice(0, at) + tag + built150.slice(at);
+    const got = current(`JSON.stringify(recover150(${JSON.stringify(file)}))`);
+    const rescued = got === JSON.stringify(lost);
+    check(rescued, "a file saved by 1.5.0 with a closing script tag in its text is rescued in full");
+    console.log("  1.5.0 save cut short by its own text is rescued in full" + (rescued ? "  ✓" : ""));
+  }
+}
+
 console.log(failures ? `\n${failures} check(s) failed` : "\nall roadmaps opened with nothing lost");
 process.exit(failures ? 1 : 0);
