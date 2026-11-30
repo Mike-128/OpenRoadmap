@@ -71,3 +71,86 @@ const L = layout();
 console.log("layout:", JSON.stringify({ w: L.width, h: L.height, lanes: L.lanes.length, items: L.items.length }));
 if (PRIVATE.some(p => JSON.stringify(L).includes(p))) { console.log("FAIL  item details reached the export layout"); process.exitCode = 1; }
 exportPptx();
+
+/* ---- PDF: how the board is split across printed pages, and the file itself ---- */
+const zlib = require("node:zlib");
+let pdfFails = 0;
+const check = (ok, msg) => { if(!ok){ console.log("FAIL  " + msg); pdfFails++; process.exitCode = 1; } };
+
+function checkPlan(Lx, label){
+  for(const paper of Object.keys(PAPER)){
+    const set = pdfSetup(Lx, "pages", paper);
+    const room = (PAPER[paper].h - 2 * PDF_M - PDF_FOOT) / set.k - (Lx.titleH + Lx.headH);
+    const slices = set.pages.flatMap(p => p.slices);
+    // every pixel of every lane printed exactly once, in order
+    let y = Lx.titleH + Lx.headH;
+    for(const s of slices){ check(Math.abs(s.y0 - y) < 0.01, `${label}/${paper}: gap or overlap at y=${y}`); y = s.y1; }
+    check(Math.abs(y - Lx.height) < 0.01, `${label}/${paper}: lanes end at ${y}, board ends at ${Lx.height}`);
+    // nothing runs off the bottom of a page
+    set.pages.forEach((p, i) => check(p.boardH * set.k <= PAPER[paper].h - 2 * PDF_M - PDF_FOOT + 0.01,
+                                      `${label}/${paper}: page ${i + 1} overflows`));
+    // a lane that fits on a page is never broken
+    for(const lane of Lx.lanes){
+      const parts = slices.filter(s => s.lane === lane).length;
+      if(lane.h <= room) check(parts === 1, `${label}/${paper}: lane "${lane.name}" split though it fits a page`);
+    }
+    // a lane too tall for one page breaks between rows, never through a bar
+    for(const s of slices){
+      if(s.y1 >= s.lane.y + s.lane.h - 0.01) continue;
+      const cutsBar = Lx.items.some(it => !it.mini && it.y < s.y1 && it.y + it.h > s.y1);
+      check(!cutsBar, `${label}/${paper}: a page break at y=${s.y1} cuts through a bar`);
+    }
+    console.log(`pdf pages  ${label}, ${PAPER[paper].name}: ${set.pages.length} page(s), lanes ` +
+                set.pages.map(p => p.slices.length).join("/"));
+  }
+}
+checkPlan(L, "test roadmap");
+
+// a long roadmap: twelve lanes, one of them far taller than a page
+const keep = JSON.stringify(state);
+for(let k = 0; k < 12; k++){
+  state.lanes.push({ id:"bulk" + k, name:"Bulk lane " + k, color:"#64748B" });
+  const rows = k === 5 ? 40 : 3;
+  for(let r = 0; r < rows; r++)
+    state.items.push({ id:`b${k}_${r}`, lane:"bulk" + k, row:r, start:o + (r % 6), span:2,
+                       label:`Work ${k}.${r}`, color:"#64748B", type:"bar" });
+}
+const Lbig = layout();
+checkPlan(Lbig, "long roadmap");
+const long = pdfSetup(Lbig, "long", "a4").pages[0];
+check(long.slices === null && long.boardH === Lbig.height, "one-page PDF must hold the whole board");
+console.log(`pdf long   one page ${(long.w / 72).toFixed(1)} x ${(long.h / 72).toFixed(1)} in for a ${Lbig.height}px-tall board`);
+state = JSON.parse(keep);
+
+// the file: two pages, each a small deflated image, read back structurally
+const fakeImg = (w, h, rgb) => ({ w, h, filter:"FlateDecode",
+  data: zlib.deflateSync(Buffer.from(Array.from({ length:w * h }, () => rgb).flat())) });
+const bytes = pdfDocument([
+  { w:841.89, h:595.28, img:fakeImg(4, 2, [255, 0, 0]), x:28, y:300, dw:785, dh:267, foot:"Page 1 of 2" },
+  { w:841.89, h:595.28, img:fakeImg(3, 3, [0, 0, 255]), x:28, y:200, dw:785, dh:367, foot:"Page 2 of 2" },
+], "Roadmap — Q3 «plan» 路线图");
+fs.writeFileSync(path.join(outDir, "structure-test.pdf"), bytes);
+const pdf = Buffer.from(bytes).toString("latin1");
+check(pdf.startsWith("%PDF-1.4\n") && pdf.endsWith("%%EOF\n"), "PDF header/trailer");
+const xrefAt = +pdf.match(/startxref\n(\d+)\n%%EOF\n$/)[1];
+check(pdf.slice(xrefAt, xrefAt + 5) === "xref\n", "startxref points at the xref table");
+const entries = pdf.slice(xrefAt).split("\n").slice(3).filter(l => / n $/.test(l)).map(l => +l.slice(0, 10));
+entries.forEach((off, i) => check(pdf.startsWith(`${i + 1} 0 obj\n`, off), `xref entry ${i + 1} points at its object`));
+check(entries.length === 4 + 3 * 2, "object count");
+// every stream's /Length matches its bytes
+for(const m of pdf.matchAll(/\/Length (\d+) >>\nstream\n/g)){
+  const start = m.index + m[0].length, len = +m[1];
+  check(pdf.slice(start + len, start + len + 10) === "\nendstream", "stream length matches");
+}
+// the images inflate back to exactly what went in
+const imgs = [...pdf.matchAll(/\/Width (\d+) \/Height (\d+)[^>]*\/Length (\d+) >>\nstream\n/g)].map(m => {
+  const start = m.index + m[0].length;
+  return { w:+m[1], h:+m[2], raw: zlib.inflateSync(Buffer.from(pdf.slice(start, start + +m[3]), "latin1")) };
+});
+check(imgs.length === 2 && imgs[0].raw.length === 4 * 2 * 3 && imgs[0].raw[0] === 255 && imgs[1].raw[2] === 255,
+      "images survive the round trip");
+// the title, stored as UTF-16, reads back exactly
+const t16 = pdf.match(/\/Title <FEFF([0-9A-F]+)>/)[1];
+check(Buffer.from(t16, "hex").swap16().toString("utf16le") === "Roadmap — Q3 «plan» 路线图", "title survives in any script");
+check(pdf.includes("(Page 2 of 2) Tj"), "page numbers");
+console.log(pdfFails ? `pdf        ${pdfFails} check(s) failed` : "pdf        page split and file structure  ✓");

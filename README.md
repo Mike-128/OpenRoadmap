@@ -80,8 +80,20 @@ The version you're running is shown at the bottom of the **Roadmap ▾** menu.
 
 - **Copy image** — puts a 3× PNG on the clipboard; paste straight onto a slide.
 - **PNG** — same image as a file.
+- **PDF** — for roadmaps too long to fit on one slide. Choose either layout:
+  - **One page, sized to the roadmap.** The page grows to fit every lane at full
+    size. A 12-month roadmap comes out as wide as a 16:9 slide, and as tall as it
+    needs to be. Best for reading on screen or sending round.
+  - **Pages for printing.** Landscape A4 or Letter pages, with the title and month
+    header repeated on each and page numbers in the corner. Pages break between
+    lanes. A lane taller than a whole page breaks between two of its rows, and the
+    next page labels it "(continued)".
+
+  Each page is the same drawing as the PNG, at about 300 dpi. The tool remembers the
+  layout you chose last time.
 - **PowerPoint** — a 16:9 `.pptx` where every bar, label and gridline is a native
-  shape, so you can restyle or nudge things in PowerPoint afterwards.
+  shape, so you can restyle or nudge things in PowerPoint afterwards. A long roadmap
+  is scaled down to fit the one slide, so use PDF when it gets tall.
 
 ## Editing the tool
 
@@ -111,7 +123,9 @@ note and item survives. New releases are picked up by themselves.
 node build/export-test.cjs
 ```
 
-Runs the real PowerPoint export headlessly and writes a deck to `build/out/`.
+Runs the real PowerPoint export headlessly and writes a deck to `build/out/`. It also
+checks the PDF export: how a long roadmap splits across printed pages (no gaps, nothing
+printed twice, no page break through a bar) and that the PDF file itself is well formed.
 
 **Changing what a saved roadmap looks like?** Bump `SCHEMA` and add one step to
 `MIGRATIONS` in `roadmap.src.html` that lifts the previous format — then

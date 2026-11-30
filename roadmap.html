@@ -68,7 +68,13 @@ body{margin:0;background:var(--bg);color:var(--ink);
 .mlist li span{font-size:12px;color:var(--muted);line-height:1.45}
 .mlist li.bad{border-color:#e5484d55}
 .mlist li.bad span{color:#e5484d}
-.mfoot{display:flex;justify-content:flex-end;margin-top:14px}
+.mfoot{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+/* PDF export choices */
+.pdfopt{display:grid;grid-template-columns:auto 1fr;column-gap:9px;row-gap:3px;cursor:pointer}
+.pdfopt input{margin:2px 0 0;grid-row:span 2;accent-color:var(--accent)}
+.pdfopt span{grid-column:2}
+.pdfopt select{padding:1px 5px;font-size:12px}
+.mlist li:has(input[name=pdfMode]:checked){border-color:var(--accent)}
 #title{font-size:15px;font-weight:650;letter-spacing:-.01em;padding:4px 8px;border-radius:6px;
   border:1px solid transparent;min-width:120px;outline:none}
 #title:hover{border-color:var(--line)}
@@ -245,6 +251,7 @@ kbd{background:var(--chip);border:1px solid var(--line-strong);border-bottom-wid
   <div class="spacer"></div>
   <button id="btnCopy" title="Copy a PNG to the clipboard and paste straight into a slide">Copy image</button>
   <button id="btnPng">PNG</button>
+  <button id="btnPdf" title="One long page sized to the roadmap, or pages to print">PDF</button>
   <button id="btnPptx" class="primary">PowerPoint</button>
   <div class="sep"></div>
   <button id="btnTheme" title="Toggle dark mode">&#9686;</button>
@@ -290,7 +297,7 @@ const GEO = { width:1280, labelW:200, headH:56, rowH:34, rowGap:8, padY:10, titl
 const FONT = { face:'"Segoe UI",Arial,Helvetica,sans-serif' };
 FONT.name = "600 13px " + FONT.face;
 FONT.sub  = "500 11.5px " + FONT.face;
-const APP_VERSION = "1.7.0";   // the tool — shown in the Roadmap menu
+const APP_VERSION = "1.8.0";   // the tool — shown in the Roadmap menu
 const SCHEMA = 3;              // the saved-roadmap format — see "format versions" below
 
 const STORE = "roadmapBuilder.v2";
@@ -298,6 +305,7 @@ const K_INDEX   = STORE + ".index";          // [{id, name, updatedAt}], newest 
 const K_CURRENT = STORE + ".current";        // id of the roadmap last open
 const K_DOC     = id => STORE + ".doc." + id;
 const K_THEME   = STORE + ".theme";
+const K_PDF     = STORE + ".pdf";            // {mode, paper} last used for a PDF
 
 /* localStorage that never throws — private windows, blocked storage, Node. */
 const LS = {
@@ -1514,13 +1522,19 @@ function layout(){
 }
 
 /* ============================ PNG ============================ */
-function drawCanvas(scale){
-  const L = layout();
+function drawCanvas(scale, L = layout()){
   const c = document.createElement("canvas");
   c.width = Math.round(L.width * scale);
   c.height = Math.round(L.height * scale);
   const x = c.getContext("2d");
   x.scale(scale, scale);
+  paintBoard(x, L);
+  return c;
+}
+
+/** Draws the whole board onto a 2D context, in board pixels. The PNG, the clipboard
+    image and every PDF page all come from this one drawing. */
+function paintBoard(x, L){
   const F = '"Segoe UI",Arial,Helvetica,sans-serif';
 
   x.fillStyle = "#ffffff"; x.fillRect(0, 0, L.width, L.height);
@@ -1601,7 +1615,6 @@ function drawCanvas(scale){
       x.restore(); x.textBaseline = "alphabetic";
     }
   }
-  return c;
 }
 
 /** r is a radius, or [topLeft, topRight, bottomRight, bottomLeft]. */
@@ -1646,6 +1659,281 @@ async function copyPng(){
   } catch(e){
     toast("Clipboard blocked here — use the PNG button");
   }
+}
+
+/* ============================ PDF ============================ */
+/* The board on PDF pages, in one of two shapes:
+     long  — a single page cut to the roadmap's own size, so nothing is shrunk however
+             many lanes there are (a 16:9 slide has to squeeze a long roadmap to fit);
+     pages — landscape A4 or Letter for printing, with the title and month header
+             repeated on every page. Pages break between lanes; only a lane too tall for
+             a page by itself is broken, and then between two of its rows.
+   Each page is the same drawing as the PNG (paintBoard) at print resolution, stored
+   losslessly. The PDF file is written here directly — no library needed. */
+const PAPER = { a4:     { name:"A4",     w:841.89, h:595.28, unit:"cm" },   // landscape, points
+                letter: { name:"Letter", w:792,    h:612,    unit:"in" } };
+const PDF_M = 28;          // page margin in points, about 1 cm
+const PDF_FOOT = 16;       // space under the board on printed pages for "Page 2 of 3"
+const PDF_MAX = 14400;     // PDF readers refuse pages bigger than 200 in a side
+
+function defaultPaper(){
+  const lang = (HAS_DOM && navigator.language) || "";
+  return /-(US|CA|MX|PH|CL|CO|VE)$/i.test(lang) ? "letter" : "a4";
+}
+
+/** Which slices of the board go on which printed page. `room` is the height, in board
+    pixels, left for lanes on a page once the title and month header are on it. Returns
+    pages as lists of { lane, y0, y1 } in board pixels. */
+function pdfPlan(L, room){
+  const pages = [[]];
+  let used = 0;
+  const fresh = () => { pages.push([]); used = 0; };
+  for(const lane of L.lanes){
+    let y = lane.y;
+    const end = lane.y + lane.h;
+    while(end - y > 0.5){
+      const left = room - used;
+      if(end - y <= left + 0.01){                     // the rest of the lane fits here
+        pages[pages.length - 1].push({ lane, y0:y, y1:end });
+        used += end - y;
+        break;
+      }
+      // move to a fresh page if the lane would fit there whole, or if too little of
+      // this page is left to be worth starting a tall lane on
+      if(used > 0 && (end - y <= room || left < room / 3)){ fresh(); continue; }
+      // taller than a page: break it in the gap between two rows
+      let cut = y;
+      for(let r = 1; ; r++){
+        const c = lane.y + rowTop(r) - GEO.rowGap / 2;
+        if(c >= end || c - y > left) break;
+        if(c > y + 0.5) cut = c;
+      }
+      if(cut <= y) cut = y + left;                    // a single row taller than a page
+      pages[pages.length - 1].push({ lane, y0:y, y1:cut });
+      y = cut;
+      fresh();
+    }
+  }
+  return pages.filter((p, i) => p.length || i === 0);
+}
+
+/** Page sizes and scales for a PDF of layout L. k converts board pixels to points;
+    S is the canvas resolution, in pixels per board pixel. */
+function pdfSetup(L, mode, paperKey){
+  const head = L.titleH + L.headH;
+  if(mode !== "pages"){
+    // three-quarters of a point per board pixel: a 12-month roadmap comes out 13.3 in
+    // wide, the width of a 16:9 slide, at the same scale as the PowerPoint
+    const k = Math.min(0.75, (PDF_MAX - 2 * PDF_M) / Math.max(L.width, L.height));
+    // keep the canvas inside what every browser will draw (about 16 megapixels)
+    const S = Math.max(1, Math.min(3, Math.sqrt(16e6 / (L.width * L.height))));
+    return { k, S, pages:[{ w:L.width * k + 2 * PDF_M, h:L.height * k + 2 * PDF_M,
+                            boardH:L.height, slices:null }] };
+  }
+  const P = PAPER[paperKey] || PAPER.a4;
+  const k = (P.w - 2 * PDF_M) / L.width;
+  const room = (P.h - 2 * PDF_M - PDF_FOOT) / k - head;
+  const S = Math.min(3, (300 / 72) * k);             // about 300 dpi on paper
+  return { k, S, pages: pdfPlan(L, room).map(slices => ({
+    w:P.w, h:P.h, slices, boardH: head + slices.reduce((a, s) => a + s.y1 - s.y0, 0) })) };
+}
+
+/** One printed page: the title and month header, then this page's slices of lanes. */
+function pdfPageCanvas(L, page, S){
+  const head = L.titleH + L.headH;
+  const c = document.createElement("canvas");
+  c.width = Math.round(L.width * S);
+  c.height = Math.round(page.boardH * S);
+  const x = c.getContext("2d");
+  x.scale(S, S);
+  x.fillStyle = "#ffffff"; x.fillRect(0, 0, L.width, page.boardH);
+  const part = (y0, y1, at) => {
+    x.save();
+    x.beginPath(); x.rect(0, at, L.width, y1 - y0); x.clip();
+    x.translate(0, at - y0);
+    paintBoard(x, L);
+    x.restore();
+  };
+  part(0, head, 0);
+  let at = head;
+  for(const s of page.slices){
+    part(s.y0, s.y1, at);
+    if(s.y0 > s.lane.y + 0.5){
+      // the rest of a lane carried over from the page before: name it again
+      x.fillStyle = s.lane.color; roundRect(x, 13, at + GEO.padY + 5, 9, 9, 2.5); x.fill();
+      x.fillStyle = "#7c8494"; x.font = FONT.sub; x.textBaseline = "alphabetic";
+      x.fillText(ellipsis(x, s.lane.name + " (continued)", GEO.labelTextW), GEO.labelIndent, at + GEO.padY + 13);
+    }
+    at += s.y1 - s.y0;
+  }
+  // the header's bottom rule (a carried-over lane would otherwise draw it lighter),
+  // and a line closing off the last lane on the page
+  x.lineWidth = 1;
+  x.strokeStyle = "#c9cfd8";
+  x.beginPath(); x.moveTo(0, head + .5); x.lineTo(L.width, head + .5); x.stroke();
+  if(page.slices.length){
+    x.strokeStyle = "#dfe3e8";
+    x.beginPath(); x.moveTo(0, at - .5); x.lineTo(L.width, at - .5); x.stroke();
+  }
+  return c;
+}
+
+/** A canvas as a PDF image: raw RGB squeezed with deflate (lossless, and flat colours
+    shrink a lot), or a high-quality JPEG in a browser without CompressionStream. */
+async function pdfImage(canvas){
+  const w = canvas.width, h = canvas.height;
+  if(typeof CompressionStream === "function"){
+    const px = canvas.getContext("2d").getImageData(0, 0, w, h).data;
+    const rgb = new Uint8Array(w * h * 3);
+    for(let i = 0, j = 0; i < px.length; i += 4, j += 3){ rgb[j] = px[i]; rgb[j+1] = px[i+1]; rgb[j+2] = px[i+2]; }
+    const zipped = new Blob([rgb]).stream().pipeThrough(new CompressionStream("deflate"));
+    return { w, h, filter:"FlateDecode", data:new Uint8Array(await new Response(zipped).arrayBuffer()) };
+  }
+  const blob = await new Promise(r => canvas.toBlob(r, "image/jpeg", 0.95));
+  return { w, h, filter:"DCTDecode", data:new Uint8Array(await blob.arrayBuffer()) };
+}
+
+/** Width of a page-number string in Helvetica, thousandths of the font size. It only
+    ever measures "Page N of M", so only those letters are listed. */
+function helvWidth(s){
+  const W = { P:667, a:556, g:556, e:556, o:556, f:278, " ":278 };
+  let w = 0;
+  for(const ch of s) w += W[ch] || 556;               // every digit is 556
+  return w;
+}
+
+/** A complete PDF file. pages: [{ w, h, img:{w,h,filter,data}, x, y, dw, dh, foot }],
+    sizes in points with y measured up from the bottom of the page. */
+function pdfDocument(pages, title){
+  const enc = new TextEncoder();
+  const parts = [], at = [];
+  let size = 0;
+  const put = d => { const b = typeof d === "string" ? enc.encode(d) : d; parts.push(b); size += b.length; };
+  const obj = (n, dict, stream) => {
+    at[n] = size;
+    put(n + " 0 obj\n" + dict);
+    if(stream){ put("\nstream\n"); put(stream); put("\nendstream"); }
+    put("\nendobj\n");
+  };
+  const num = v => String(Math.round(v * 100) / 100);
+  // the title as a PDF text string: UTF-16, so any language survives
+  const text16 = s => {
+    let h = "FEFF";
+    for(let i = 0; i < s.length; i++) h += s.charCodeAt(i).toString(16).padStart(4, "0").toUpperCase();
+    return "<" + h + ">";
+  };
+
+  put(new Uint8Array([37,80,68,70,45,49,46,52,10, 37,226,227,207,211,10]));  // "%PDF-1.4", then a binary-file marker
+  const FIRST = 5;                                    // objects 1-4 below; then three per page
+  obj(1, "<< /Type /Catalog /Pages 2 0 R >>");
+  obj(2, `<< /Type /Pages /Kids [${pages.map((_, i) => (FIRST + 3*i) + " 0 R").join(" ")}] /Count ${pages.length} >>`);
+  obj(3, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>");
+  obj(4, `<< /Title ${text16(title || "Roadmap")} /Producer (OpenRoadmap ${APP_VERSION}) >>`);
+  pages.forEach((p, i) => {
+    const n = FIRST + 3*i;
+    let draw = `q ${num(p.dw)} 0 0 ${num(p.dh)} ${num(p.x)} ${num(p.y)} cm /Im0 Do Q`;
+    if(p.foot){
+      const fw = helvWidth(p.foot) * 8 / 1000;
+      draw += `\nBT /F1 8 Tf 0.486 0.518 0.58 rg ${num(p.w - PDF_M - fw)} ${num(PDF_M + 2)} Td (${p.foot}) Tj ET`;
+    }
+    const content = enc.encode(draw);
+    obj(n, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${num(p.w)} ${num(p.h)}] ` +
+           `/Resources << /XObject << /Im0 ${n + 2} 0 R >> /Font << /F1 3 0 R >> >> /Contents ${n + 1} 0 R >>`);
+    obj(n + 1, `<< /Length ${content.length} >>`, content);
+    obj(n + 2, `<< /Type /XObject /Subtype /Image /Width ${p.img.w} /Height ${p.img.h} /ColorSpace /DeviceRGB ` +
+               `/BitsPerComponent 8 /Filter /${p.img.filter} /Length ${p.img.data.length} >>`, p.img.data);
+  });
+  const count = FIRST + 3 * pages.length;
+  const xref = size;
+  let tail = `xref\n0 ${count}\n0000000000 65535 f \n`;
+  for(let i = 1; i < count; i++) tail += String(at[i]).padStart(10, "0") + " 00000 n \n";
+  put(tail + `trailer\n<< /Size ${count} /Root 1 0 R /Info 4 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+
+  const out = new Uint8Array(size);
+  let o = 0;
+  for(const b of parts){ out.set(b, o); o += b.length; }
+  return out;
+}
+
+async function buildPdf(mode, paperKey){
+  const L = layout();
+  const set = pdfSetup(L, mode, paperKey);
+  const n = set.pages.length;
+  const pages = [];
+  for(let i = 0; i < n; i++){
+    const pg = set.pages[i];
+    const canvas = pg.slices ? pdfPageCanvas(L, pg, set.S) : drawCanvas(set.S, L);
+    const img = await pdfImage(canvas);
+    canvas.width = canvas.height = 0;                 // let the browser drop it now
+    const dw = L.width * set.k, dh = pg.boardH * set.k;
+    pages.push({ w:pg.w, h:pg.h, img, x:PDF_M, y:pg.h - PDF_M - dh, dw, dh,
+                 foot: n > 1 ? `Page ${i + 1} of ${n}` : "" });
+  }
+  return { bytes: pdfDocument(pages, L.title), pages: n };
+}
+
+function pdfDialog(){
+  let pref = {};
+  try { pref = JSON.parse(LS.get(K_PDF) || "{}") || {}; } catch(e){}
+  let mode = pref.mode === "pages" ? "pages" : "long";
+  let paper = PAPER[pref.paper] ? pref.paper : defaultPaper();
+  const L = layout();
+
+  const box = document.getElementById("modal");
+  box.innerHTML = `<div class="mbox" role="dialog" aria-modal="true" aria-labelledby="pdfHead">
+      <h2 id="pdfHead">Export PDF</h2>
+      <ul class="mlist">
+        <li><label class="pdfopt"><input type="radio" name="pdfMode" value="long">
+          <b>One page, sized to the roadmap</b>
+          <span>Every lane at full size on a single page, however long the roadmap runs.
+            Best for reading on screen or sending round.</span></label></li>
+        <li><label class="pdfopt"><input type="radio" name="pdfMode" value="pages">
+          <b>Pages for printing</b>
+          <span>Landscape <select id="pdfPaper" aria-label="Paper size">
+              <option value="a4">A4</option><option value="letter">Letter</option></select> pages.
+            The title and months repeat on every page, and pages break between lanes.</span></label></li>
+      </ul>
+      <p id="pdfNote"></p>
+      <div class="mfoot"><button id="pdfCancel">Cancel</button><button class="primary" id="pdfGo">Export PDF</button></div>
+    </div>`;
+  box.hidden = false;
+
+  const q = id => document.getElementById(id);
+  const radios = [...box.querySelectorAll("input[name=pdfMode]")];
+  const refresh = () => {
+    radios.forEach(r => { r.checked = r.value === mode; });
+    q("pdfPaper").value = paper;
+    const set = pdfSetup(L, mode, paper), P = PAPER[paper];
+    const size = pt => P.unit === "cm" ? (pt / 72 * 2.54).toFixed(0) : (pt / 72).toFixed(1);
+    const n = set.pages.length;
+    q("pdfNote").textContent = mode === "pages"
+      ? `Comes to ${n} ${P.name} page${n === 1 ? "" : "s"}.`
+      : `One page, ${size(set.pages[0].w)} × ${size(set.pages[0].h)} ${P.unit}.`;
+  };
+  radios.forEach(r => { r.onchange = () => { mode = r.value; refresh(); }; });
+  q("pdfPaper").onchange = e => { paper = e.target.value; mode = "pages"; refresh(); };
+
+  const close = () => { box.hidden = true; box.innerHTML = ""; box.onclick = null; };
+  box.onclick = e => { if(e.target === box) close(); };
+  q("pdfCancel").onclick = close;
+  q("pdfGo").onclick = async () => {
+    LS.set(K_PDF, JSON.stringify({ mode, paper }));
+    const go = q("pdfGo");
+    go.disabled = true; go.textContent = "Building…";
+    try {
+      const pdf = await buildPdf(mode, paper);
+      download(new Blob([pdf.bytes], { type:"application/pdf" }), filename("pdf"));
+      close();
+      toast(mode === "pages" ? `PDF downloaded — ${pdf.pages} ${PAPER[paper].name} page${pdf.pages === 1 ? "" : "s"}`
+                             : "PDF downloaded — the whole roadmap on one page");
+    } catch(err){
+      console.error(err);
+      go.disabled = false; go.textContent = "Export PDF";
+      toast("PDF export failed");
+    }
+  };
+  refresh();
+  q("pdfGo").focus();
 }
 
 /* ============================ save as a working file ============================ */
@@ -2004,6 +2292,7 @@ document.getElementById("monthCount").onchange = e => {
 document.getElementById("addLane").onclick = addLane;
 document.getElementById("btnPng").onclick = exportPng;
 document.getElementById("btnCopy").onclick = copyPng;
+document.getElementById("btnPdf").onclick = pdfDialog;
 document.getElementById("btnPptx").onclick = exportPptx;
 document.getElementById("fileInput").onchange = e => {
   const f = e.target.files[0];
