@@ -172,6 +172,19 @@ label.field{display:inline-flex;align-items:center;gap:6px;color:var(--muted);wh
 .item.ms .dia{width:15px;height:15px;flex:0 0 auto;transform:rotate(45deg);border-radius:3px;margin-left:-7px}
 .item.ms .lbl{padding-left:9px;font-size:12px;min-width:0}
 .item.ms.sel{box-shadow:none;outline:2px solid var(--accent);outline-offset:3px;border-radius:4px}
+/* done: a tick badge at the start of a bar, a tick inside a milestone's diamond */
+.item .tick{flex:0 0 14px;width:14px;height:14px;margin:0 6px 0 -3px;border-radius:50%;
+  background:currentColor;display:grid;place-items:center}
+.item .tick svg{width:12px;height:12px;stroke:var(--c)}
+.item svg path{fill:none;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.item.ms .dia{display:grid;place-items:center}
+.item.ms .dia svg{width:11px;height:11px;transform:rotate(-45deg);stroke:currentColor}
+.donechk{display:flex;align-items:center;gap:9px;padding:7px 10px;border:1px solid var(--line-strong);
+  border-radius:7px;cursor:pointer;font-size:12.5px;line-height:1.35;user-select:none}
+.f .donechk input{flex:0 0 15px;width:15px;height:15px;margin:0;accent-color:#16a34a;cursor:pointer}
+.donechk b{font-weight:600}
+.donechk small{display:block;color:var(--muted);font-size:11px}
+.donechk:has(input:checked){border-color:#16a34a;background:#16a34a14}
 .ghost{position:absolute;height:var(--rowH);border-radius:7px;border:2px dashed var(--accent);
   background:color-mix(in srgb,var(--accent) 12%,transparent);pointer-events:none;z-index:4}
 .addlane{padding:9px 12px;border-top:1px solid var(--line);background:var(--bg)}
@@ -292,8 +305,8 @@ const GEO = { width:1280, labelW:200, headH:56, rowH:34, rowGap:8, padY:10, titl
 const FONT = { face:'"Segoe UI",Arial,Helvetica,sans-serif' };
 FONT.name = "600 13px " + FONT.face;
 FONT.sub  = "500 11.5px " + FONT.face;
-const APP_VERSION = "1.8.0";   // the tool — shown in the Roadmap menu
-const SCHEMA = 3;              // the saved-roadmap format — see "format versions" below
+const APP_VERSION = "1.9.0";   // the tool — shown in the Roadmap menu
+const SCHEMA = 4;              // the saved-roadmap format — see "format versions" below
 
 const STORE = "roadmapBuilder.v2";
 const K_INDEX   = STORE + ".index";          // [{id, name, updatedAt}], newest first
@@ -332,7 +345,7 @@ function sample(){
       { id:"l4", name:"Data & Insights",   color:"#f59e0b" }
     ],
     items: [
-      { id:uid(), lane:"l1", start:o+0, span:3, label:"Billing rewrite",        color:"#3b82f6", type:"bar" },
+      { id:uid(), lane:"l1", start:o+0, span:3, label:"Billing rewrite",        color:"#3b82f6", type:"bar", done:true },
       { id:uid(), lane:"l1", start:o+3, span:4, label:"Multi-region rollout",   color:"#6366f1", type:"bar" },
       { id:uid(), lane:"l1", start:o+8, span:1, label:"v3 GA",                  color:"#3b82f6", type:"milestone" },
       { id:uid(), lane:"l2", start:o+1, span:2, label:"New signup flow",        color:"#10b981", type:"bar" },
@@ -365,6 +378,8 @@ function valid(s){ return !!(s && Array.isArray(s.lanes) && Array.isArray(s.item
              so rows that were stacked just to fit milestone labels are let go once.
    schema 3  items can carry a description and a link (desc, url) — shown only in the
              item panel, never on the board or in exports.
+   schema 4  items can be marked done (done: true), shown as a tick on the board and
+             in every export.
    (APP_VERSION and SCHEMA themselves sit with the constants at the top.)            */
 const MIGRATIONS = {
   1: s => {
@@ -374,7 +389,10 @@ const MIGRATIONS = {
   },
   // nothing to convert: older items simply have no description or link yet. The number
   // still moves so that 1.5 warns before editing a roadmap whose details it can't show
-  2: s => {}
+  2: s => {},
+  // nothing to convert either: nothing was done before. It moves so that 1.7 and
+  // earlier warn rather than edit a roadmap whose ticks they would not show
+  3: s => {}
 };
 
 function formatOf(s){ return Number.isInteger(s && s.schema) && s.schema > 0 ? s.schema : 1; }
@@ -409,6 +427,8 @@ function upgrade(s){
       else if(typeof it[k] !== "string") it[k] = String(it[k]);
     }
     it.color = normHex(it.color) || "#3b82f6";   // "#ABC" -> "#aabbcc"; unreadable -> blue
+    // done is stored only when true; a hand-edited "true" or 1 counts, anything else doesn't
+    if(it.done === true || it.done === "true" || it.done === 1) it.done = true; else delete it.done;
   });
   // an item pointing at a lane that no longer exists is kept, in a lane of its own
   const known = new Set(s.lanes.map(l => l.id));
@@ -430,7 +450,7 @@ function contentKey(s){
   return JSON.stringify([
     s.title, s.startY, s.startM, s.months,
     s.lanes.map(l => [l.id, l.name, l.color, l.sub || ""]),
-    s.items.map(i => [i.id, i.lane, +i.start, +i.span, i.label, i.color, i.type, i.desc || "", i.url || ""])
+    s.items.map(i => [i.id, i.lane, +i.start, +i.span, i.label, i.color, i.type, i.desc || "", i.url || "", !!i.done])
   ]);
 }
 
@@ -978,9 +998,10 @@ function foldAll(){
 }
 
 function itemEl(it, n){
-  const d = el("div","item" + (it.type === "milestone" ? " ms" : "") + (sel === it.id ? " sel" : ""));
+  const d = el("div","item" + (it.type === "milestone" ? " ms" : "") + (sel === it.id ? " sel" : "") +
+                     (it.done ? " done" : ""));
   d.dataset.id = it.id;
-  d.title = it.label;                       // full text when the label is shortened
+  d.title = (it.done ? "Done: " : "") + it.label;   // full text when the label is shortened
   d.style.top = rowTop(it.row) + "px";
   const c0 = Math.max(0, col(it)), c1 = Math.min(n, col(it) + it.span);
   d.style.left = `calc(${c0} * 100% / ${n})`;
@@ -990,6 +1011,7 @@ function itemEl(it, n){
     // the label may use the room up to the next thing in this row, and no more
     d.style.maxWidth = `calc(${labelRoom(it)} * 100% / ${n} - ${LABEL_CLEAR}px)`;
     const dia = el("div","dia"); dia.style.background = it.color;
+    if(it.done){ dia.style.color = ink(it.color); dia.appendChild(tickSvg()); }
     const lbl = el("div","lbl"); lbl.textContent = it.label;
     d.append(dia, lbl);
   } else {
@@ -1002,13 +1024,39 @@ function itemEl(it, n){
     if(clipR) d.style.borderTopRightRadius = d.style.borderBottomRightRadius = "0";
     d.style.background = it.color;
     d.style.color = ink(it.color);
+    d.style.setProperty("--c", it.color);   // the tick is cut out of its badge in the bar's colour
     const lbl = el("div","lbl"); lbl.textContent = it.label;
     const hl = el("div","h l"); hl.dataset.edge = "l";
     const hr = el("div","h r"); hr.dataset.edge = "r";
+    if(it.done){ const t = el("span","tick"); t.appendChild(tickSvg()); d.append(t); }
     d.append(lbl, hl, hr);
   }
   d.addEventListener("pointerdown", e => startDrag(e, it, n));
   return d;
+}
+
+/* The "done" tick: one check mark, as points in a 16-unit box, drawn the same way on the
+   board, in the PNG/PDF and in PowerPoint. */
+const TICK = [[4, 8.5], [6.6, 11.1], [12, 5.5]];
+function tickSvg(){
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS(NS, "path");
+  path.setAttribute("d", "M" + TICK.map(p => p.join(" ")).join(" L"));
+  svg.appendChild(path);
+  return svg;
+}
+/** The tick on a canvas, in a size-pixel box whose top-left corner is (ox, oy). */
+function paintTick(x, ox, oy, size, color){
+  const k = size / 16;
+  x.save();
+  x.strokeStyle = color; x.lineWidth = 2.4 * k; x.lineCap = "round"; x.lineJoin = "round";
+  x.beginPath();
+  TICK.forEach(([a, b], i) => i ? x.lineTo(ox + a * k, oy + b * k) : x.moveTo(ox + a * k, oy + b * k));
+  x.stroke();
+  x.restore();
 }
 
 function el(tag, cls){ const d = document.createElement(tag === "div" ? "div" : tag); if(cls) d.className = cls; return d; }
@@ -1210,6 +1258,16 @@ function renderInspector(){
     return seg;
   })()));
 
+  box.appendChild(field("Status", (() => {
+    const lab = el("label","donechk");
+    const c = document.createElement("input");
+    c.type = "checkbox"; c.id = "insDone"; c.checked = !!it.done;
+    c.onchange = () => { if(c.checked) it.done = true; else delete it.done; commit(); };
+    const txt = el("span"); txt.innerHTML = "<b>Done</b><small>Ticked on the board and in exports</small>";
+    lab.append(c, txt);
+    return lab;
+  })()));
+
   box.appendChild(field("Colour", colourPicker(it)));
 
   // details that live only here — never drawn on the board or in exports
@@ -1262,8 +1320,13 @@ let wheelHsv = null;     // { id, h, s, v } kept between renders, so dimming to 
 function paintLive(it){
   const node = document.querySelector(`.item[data-id="${it.id}"]`);
   if(!node) return;
-  if(it.type === "milestone"){ const d = node.querySelector(".dia"); if(d) d.style.background = it.color; }
-  else { node.style.background = it.color; node.style.color = ink(it.color); }
+  if(it.type === "milestone"){
+    const d = node.querySelector(".dia");
+    if(d){ d.style.background = it.color; d.style.color = ink(it.color); }
+  } else {
+    node.style.background = it.color; node.style.color = ink(it.color);
+    node.style.setProperty("--c", it.color);
+  }
 }
 
 /** Palette, custom colours already in this roadmap, a hex field, and a colour wheel. */
@@ -1499,7 +1562,7 @@ function layout(){
       const clipL = col(it) < 0, clipR = col(it) + it.span > n;
       const ml = clipL ? 0 : 3, mr = clipR ? 0 : 3;
       L.items.push({
-        type:it.type, label:it.label, color:it.color, clipL, clipR,
+        type:it.type, label:it.label, color:it.color, clipL, clipR, done:!!it.done,
         x:GEO.labelW + c0 * colW + ml,
         w:Math.max(10, (it.type === "milestone" ? 1 : c1 - c0) * colW - ml - mr),
         y:top, h:GEO.rowH, cx:GEO.labelW + col(it) * colW,
@@ -1598,6 +1661,7 @@ function paintBoard(x, L){
       x.translate(it.cx, it.y + it.h/2); x.rotate(Math.PI/4);
       x.fillStyle = it.color; roundRect(x, -7.5, -7.5, 15, 15, 3); x.fill();
       x.restore();
+      if(it.done) paintTick(x, it.cx - 5.5, it.y + it.h/2 - 5.5, 11, ink(it.color));
       x.fillStyle = "#15181d"; x.font = "600 12px " + F; x.textBaseline = "middle";
       if(it.textW >= 12) x.fillText(ellipsis(x, it.label, it.textW), it.cx + 13, it.y + it.h/2);
       x.textBaseline = "alphabetic";
@@ -1606,7 +1670,17 @@ function paintBoard(x, L){
       x.fillStyle = it.color; roundRect(x, it.x, it.y, it.w, it.h, [rl, rr, rr, rl]); x.fill();
       x.fillStyle = ink(it.color); x.font = "600 12px " + F; x.textBaseline = "middle";
       x.save(); x.beginPath(); x.rect(it.x, it.y, it.w, it.h); x.clip();
-      x.fillText(ellipsis(x, it.label, it.w - 18), it.x + 10, it.y + it.h/2 + .5);
+      // done: a 14px badge in the label colour with the tick cut out in the bar colour,
+      // where the board puts it, and the label moved along to clear it
+      const lx = it.done ? 27 : 10;
+      if(it.done){
+        const cy = it.y + it.h/2;
+        x.fillStyle = ink(it.color);
+        x.beginPath(); x.arc(it.x + 14, cy, 7, 0, Math.PI * 2); x.fill();
+        paintTick(x, it.x + 8, cy - 6, 12, it.color);
+        x.fillStyle = ink(it.color);
+      }
+      x.fillText(ellipsis(x, it.label, it.w - lx - 8), it.x + lx, it.y + it.h/2 + .5);
       x.restore(); x.textBaseline = "alphabetic";
     }
   }
@@ -2173,6 +2247,13 @@ function exportPptx(){
   const px = v => X0 + v * s;                       // board x -> inches
   const py = v => Y0 + (v - L.titleH) * s;          // board y -> inches
   const hx = h => (h || "#000000").replace("#","").toUpperCase();
+  // the done tick as a custom shape in a size-pixel box at board position (ox, oy)
+  const tick = (ox, oy, size, color) => {
+    const k = size / 16 * s;
+    slide.addShape(pptx.ShapeType.custGeom, { x:px(ox), y:py(oy), w:size*s, h:size*s,
+      points: TICK.map(([a, b], i) => ({ x:a * k, y:b * k, ...(i ? {} : { moveTo:true }) })),
+      line:{ color:hx(color), width:2.4 * size / 16 * s * 72 } });
+  };
 
   const slide = pptx.addSlide();
   slide.background = { color:"FFFFFF" };
@@ -2242,6 +2323,7 @@ function exportPptx(){
     if(it.type === "milestone"){
       slide.addShape(pptx.ShapeType.diamond, { x:px(it.cx)-7*s, y:py(it.y+it.h/2)-7*s, w:14*s, h:14*s,
         fill:{ color:hx(it.color) }, line:{ type:"none" } });
+      if(it.done) tick(it.cx - 5.5, it.y + it.h/2 - 5.5, 11, ink(it.color));
       // shorten the label to its room, measured at the size PowerPoint will draw it
       const ptPx = 9.5 / (72 * s);              // 9.5pt expressed in board pixels
       const font = `600 ${ptPx}px ${FONT.face}`;
@@ -2257,7 +2339,15 @@ function exportPptx(){
         x:px(it.x), y:py(it.y), w:it.w*s, h:it.h*s,
         fill:{ color:hx(it.color) }, line:{ type:"none" },
         fontSize:9.5, bold:true, color:hx(ink(it.color)), fontFace:"Segoe UI",
-        align:"left", valign:"middle", margin:[0,4,0,7], shrinkText:true });
+        // PptxGenJS 3.12 reads a margin array as [left, right, bottom, top] (points), not
+        // CSS order: the inset is 10px from the bar's edge, or 27px to clear a done tick
+        align:"left", valign:"middle", margin:[(it.done ? 27 : 10) * s * 72, 4, 0, 0], shrinkText:true });
+      if(it.done){
+        const cy = it.y + it.h/2;
+        slide.addShape(pptx.ShapeType.ellipse, { x:px(it.x + 7), y:py(cy - 7), w:14*s, h:14*s,
+          fill:{ color:hx(ink(it.color)) }, line:{ type:"none" } });
+        tick(it.x + 8, cy - 6, 12, it.color);
+      }
     }
   });
 

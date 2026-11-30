@@ -29,6 +29,11 @@ state.items[0].url = "https://" + PRIVATE[1] + "/ticket";
 const CUSTOM = "#0a7e5c";
 state.items[1].color = CUSTOM;
 
+// items marked done: the sample's first bar already is; add a milestone
+state.items.find(i => i.type === "milestone").done = true;
+const DONE = state.items.filter(i => i.done);
+if(DONE.length !== 2 || !DONE.some(i => i.type === "bar")) throw new Error("expected a done bar and a done milestone");
+
 // Capture the deck instead of downloading it.
 PptxGenJS.prototype.writeFile = function (props) {
   return this.write("nodebuffer").then(buf => {
@@ -44,6 +49,15 @@ PptxGenJS.prototype.writeFile = function (props) {
       const want = 'val="' + CUSTOM.slice(1).toUpperCase() + '"';
       if (!parts.some(t => t.includes(want))) { console.log("FAIL  custom colour " + CUSTOM + " is not in the deck"); process.exitCode = 1; }
       else console.log("custom colour " + CUSTOM + " reaches the deck exactly  ✓");
+      // one tick per done item (bars and milestones), drawn as an open custom path
+      const slideXml = parts.filter(t => t.includes("<p:sld ")).join("");
+      const ticks = (slideXml.match(/<a:custGeom>/g) || []).length;
+      const wantTicks = DONE.length;
+      if(ticks !== wantTicks){ console.log(`FAIL  ${ticks} done ticks in the deck, expected ${wantTicks}`); process.exitCode = 1; }
+      else console.log(`done ticks in the deck: ${ticks} (bar and milestone)  ✓`);
+      // the done bar's label is moved along to clear its badge (27px, in EMU)
+      const ins = [...slideXml.matchAll(/lIns="(\d+)"/g)].map(m => +m[1]);
+      if(!ins.some(v => v > 88900 * 2)){ console.log("FAIL  the done bar's label is not inset past its tick"); process.exitCode = 1; }
       return props.fileName;
     });
   });

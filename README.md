@@ -20,6 +20,7 @@ internet). Everything you do autosaves in that browser.
 | Reorder | drag a bar up or down to change its position within the lane; bars it lands on move aside |
 | Edit | click a bar — label, lane, start, end, bar-vs-milestone and colour are on the right |
 | Colour | pick from the palette, type a hex code (`#1d4ed8`, `1D4ED8` and `#abc` all work), or open the colour wheel beside it — hue around the wheel, saturation outwards, brightness on the slider. Custom colours you have used reappear under **In this roadmap** for the next item |
+| Done | tick **Done** in the item panel. A finished bar gets a small tick badge before its label, and a finished milestone gets a tick inside its diamond. The ticks appear in the PNG, PDF and PowerPoint too. Untick to undo |
 | Details | under the same panel: a multi-line **description** and a **link** (ticket, spec, doc) with an Open button. They live only in that panel — never on the board or in the PNG/PowerPoint. Links open only if they are web (http, https) or email addresses |
 | Delete | `Del` with a bar selected, or the button in the panel |
 | Lanes | `+ Lane`, click a name to rename, hover a lane for ↑ ↓ ×, click its dot to recolour |

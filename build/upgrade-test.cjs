@@ -169,6 +169,22 @@ console.log("\nedge cases");
 }
 
 {
+  // done ticks: kept through opening; hand-edited true-ish values read, anything else dropped;
+  // ticking an item counts as a change
+  const base = { title: "Done", startY: 2026, startM: 0, months: 12, lanes: [{ id: "a", name: "A", color: "#111" }] };
+  const mk = (id, done) => ({ id, lane: "a", start: 24315, span: 2, label: id, color: "#111", type: "bar", ...(done === undefined ? {} : { done }) });
+  const doc = { ...base, items: [mk("t", true), mk("s", "true"), mk("f", false), mk("n", "no"), mk("u")] };
+  const got = JSON.parse(current(`state = upgrade(${JSON.stringify(doc)}); packRows(); layout(); JSON.stringify(state)`)).items;
+  const byId = Object.fromEntries(got.map(i => [i.id, i]));
+  const read = byId.t.done === true && byId.s.done === true && !("done" in byId.f) && !("done" in byId.n) && !("done" in byId.u);
+  check(read, "done is kept as true, and stored only when true");
+  const ticked = JSON.parse(JSON.stringify(doc)); ticked.items[4].done = true;
+  const differs = current(`contentKey(${JSON.stringify(doc)}) !== contentKey(${JSON.stringify(ticked)})`);
+  check(differs, "ticking an item done counts as a content change");
+  console.log("  done ticks kept; ticking one counts as a change" + (read && differs ? "  ✓" : ""));
+}
+
+{
   // The tool's own escaping for "Save as HTML": text that looks like markup must not be
   // able to end the data block early. (The upgrade replays above wrap files with this
   // test's own escaping, so they can't catch a fault in the tool's — this does.)
