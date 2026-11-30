@@ -33,6 +33,13 @@ state.items[1].color = CUSTOM;
 state.items.find(i => i.type === "milestone").done = true;
 const DONE = state.items.filter(i => i.done);
 if(DONE.length !== 2 || !DONE.some(i => i.type === "bar")) throw new Error("expected a done bar and a done milestone");
+// a faded label must stay readable on its tint for every colour, pale ones included
+{
+  const bad = PALETTE.concat(["#fde047", "#ffffff", "#000000", "#a3e635", "#67e8f9"])
+                     .filter(c => contrastRatio(doneInk(c), doneFill(c)) < 4.5);
+  if(bad.length){ console.log("FAIL  faded label unreadable for " + bad.join(", ")); process.exitCode = 1; }
+  else console.log("faded labels readable on their tint for every palette colour  ✓");
+}
 
 // Capture the deck instead of downloading it.
 PptxGenJS.prototype.writeFile = function (props) {
@@ -49,12 +56,16 @@ PptxGenJS.prototype.writeFile = function (props) {
       const want = 'val="' + CUSTOM.slice(1).toUpperCase() + '"';
       if (!parts.some(t => t.includes(want))) { console.log("FAIL  custom colour " + CUSTOM + " is not in the deck"); process.exitCode = 1; }
       else console.log("custom colour " + CUSTOM + " reaches the deck exactly  ✓");
-      // one tick per done item (bars and milestones), drawn as an open custom path
+      // done items are faded: one tick per done bar (an open custom path), and every
+      // done item filled with the pale tint of its colour
       const slideXml = parts.filter(t => t.includes("<p:sld ")).join("");
       const ticks = (slideXml.match(/<a:custGeom>/g) || []).length;
-      const wantTicks = DONE.length;
+      const wantTicks = DONE.filter(i => i.type === "bar").length;
       if(ticks !== wantTicks){ console.log(`FAIL  ${ticks} done ticks in the deck, expected ${wantTicks}`); process.exitCode = 1; }
-      else console.log(`done ticks in the deck: ${ticks} (bar and milestone)  ✓`);
+      const tints = DONE.map(i => 'val="' + doneFill(i.color).slice(1).toUpperCase() + '"');
+      const missing = tints.filter(t => !slideXml.includes(t));
+      if(missing.length){ console.log("FAIL  faded fill missing from the deck: " + missing.join(", ")); process.exitCode = 1; }
+      if(ticks === wantTicks && !missing.length) console.log(`done items faded in the deck, ${ticks} tick on the done bar  ✓`);
       // the done bar's label is moved along to clear its badge (27px, in EMU)
       const ins = [...slideXml.matchAll(/lIns="(\d+)"/g)].map(m => +m[1]);
       if(!ins.some(v => v > 88900 * 2)){ console.log("FAIL  the done bar's label is not inset past its tick"); process.exitCode = 1; }
