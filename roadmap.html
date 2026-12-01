@@ -153,7 +153,7 @@ label.field{display:inline-flex;align-items:center;gap:6px;color:var(--muted);wh
 .track.folded:hover{background:color-mix(in srgb,var(--accent) 5%,transparent)}
 .mini{position:absolute;top:12px;height:6px;border-radius:3px;opacity:.85;pointer-events:none}
 .minims{position:absolute;top:11px;width:8px;height:8px;margin-left:-4px;transform:rotate(45deg);
-  border-radius:2px;pointer-events:none}
+  border-radius:2px;pointer-events:none;box-shadow:0 0 0 1.5px #fff}
 .track .gridline{position:absolute;top:0;bottom:0;width:1px;background:var(--line)}
 .track .gridline.q{background:var(--line-strong)}
 .track .nowline{position:absolute;top:0;bottom:0;width:0;border-left:2px dashed var(--accent);
@@ -169,7 +169,9 @@ label.field{display:inline-flex;align-items:center;gap:6px;color:var(--muted);wh
 .item .h.l{left:0} .item .h.r{right:0}
 .item:hover .h{opacity:.22}
 .item.ms{background:none !important;box-shadow:none;padding:0;color:var(--ink);overflow:visible}
-.item.ms .dia{width:15px;height:15px;flex:0 0 auto;transform:rotate(45deg);border-radius:3px;margin-left:-7px}
+.item.ms .dia{width:15px;height:15px;flex:0 0 auto;transform:rotate(45deg);border-radius:3px;margin-left:-7px;
+  /* a white ring and a thin dark edge, so a diamond stands out on any colour behind it */
+  box-shadow:0 0 0 2px #fff,0 0 0 3px rgba(21,24,29,.45)}
 .item.ms .lbl{padding-left:9px;font-size:12px;min-width:0}
 .item.ms.sel{box-shadow:none;outline:2px solid var(--accent);outline-offset:3px;border-radius:4px}
 /* done: faded. A bar becomes a pale tint of its colour with a darker label and a small
@@ -315,7 +317,7 @@ const GEO = { width:1280, labelW:200, headH:56, rowH:34, rowGap:8, padY:10, titl
 const FONT = { face:'"Segoe UI",Arial,Helvetica,sans-serif' };
 FONT.name = "600 13px " + FONT.face;
 FONT.sub  = "500 11.5px " + FONT.face;
-const APP_VERSION = "1.10.0";   // the tool — shown in the Roadmap menu
+const APP_VERSION = "1.11.0";   // the tool — shown in the Roadmap menu
 const SCHEMA = 4;              // the saved-roadmap format — see "format versions" below
 
 const STORE = "roadmapBuilder.v2";
@@ -1605,9 +1607,9 @@ function layout(){
         x:GEO.labelW + c0 * colW + ml,
         w:Math.max(10, (it.type === "milestone" ? 1 : c1 - c0) * colW - ml - mr),
         y:top, h:GEO.rowH, cx:GEO.labelW + col(it) * colW,
-        // a milestone label starts 13px right of the diamond's centre and stops
+        // a milestone label starts 16px right of the diamond's centre (clear of its ring) and stops
         // LABEL_CLEAR short of the next thing in its row
-        textW: it.type === "milestone" ? labelRoom(it) * colW - 13 - LABEL_CLEAR : 0
+        textW: it.type === "milestone" ? labelRoom(it) * colW - 16 - LABEL_CLEAR : 0
       });
     }
     cursor += h;
@@ -1690,7 +1692,9 @@ function paintBoard(x, L){
     if(it.mini){
       x.save(); x.globalAlpha = .85; x.fillStyle = it.done ? doneFill(it.color) : it.color;
       if(it.type === "milestone"){
-        x.translate(it.cx, it.y + 3); x.rotate(Math.PI/4); roundRect(x, -4, -4, 8, 8, 2); x.fill();
+        x.translate(it.cx, it.y + 3); x.rotate(Math.PI/4);
+        x.save(); x.globalAlpha = 1; x.fillStyle = "#ffffff"; roundRect(x, -5.5, -5.5, 11, 11, 3); x.fill(); x.restore();
+        roundRect(x, -4, -4, 8, 8, 2); x.fill();
       } else { roundRect(x, it.x, it.y, it.w, it.h, 3); x.fill(); }
       x.restore();
       continue;
@@ -1698,12 +1702,15 @@ function paintBoard(x, L){
     if(it.type === "milestone"){
       x.save();
       x.translate(it.cx, it.y + it.h/2); x.rotate(Math.PI/4);
+      // a white ring and a thin dark edge around the diamond, as on the board
+      x.fillStyle = "rgba(21,24,29,.45)"; roundRect(x, -10.5, -10.5, 21, 21, 6); x.fill();
+      x.fillStyle = "#ffffff"; roundRect(x, -9.5, -9.5, 19, 19, 5); x.fill();
       x.fillStyle = it.color; roundRect(x, -7.5, -7.5, 15, 15, 3); x.fill();
       // done: pale inside a coloured edge, the edge drawn within the diamond's outline
       if(it.done){ x.fillStyle = doneFill(it.color); roundRect(x, -6, -6, 12, 12, 2); x.fill(); }
       x.restore();
       x.fillStyle = it.done ? "#5b6472" : "#15181d"; x.font = "600 12px " + F; x.textBaseline = "middle";
-      if(it.textW >= 12) x.fillText(ellipsis(x, it.label, it.textW), it.cx + 13, it.y + it.h/2);
+      if(it.textW >= 12) x.fillText(ellipsis(x, it.label, it.textW), it.cx + 16, it.y + it.h/2);
       x.textBaseline = "alphabetic";
     } else {
       const rl = it.clipL ? 0 : 7, rr = it.clipR ? 0 : 7;
@@ -2412,6 +2419,9 @@ function exportPptx(mode){
       const Y = v => py(v - it.y + at);              // this item's board y -> inches
       if(it.mini){
         if(it.type === "milestone"){
+          const r = 4 + 1.5 * Math.SQRT2;
+          slide.addShape(pptx.ShapeType.diamond, { x:px(it.cx)-r*s, y:Y(it.y+3)-r*s, w:2*r*s, h:2*r*s,
+            fill:{ color:"FFFFFF" }, line:{ type:"none" } });
           slide.addShape(pptx.ShapeType.diamond, { x:px(it.cx)-4*s, y:Y(it.y+3)-4*s, w:8*s, h:8*s,
             fill:{ color:hx(it.done ? doneFill(it.color) : it.color), transparency:15 }, line:{ type:"none" } });
         } else {
@@ -2421,7 +2431,11 @@ function exportPptx(mode){
         return;
       }
       if(it.type === "milestone"){
-        slide.addShape(pptx.ShapeType.diamond, { x:px(it.cx)-7*s, y:Y(it.y+it.h/2)-7*s, w:14*s, h:14*s,
+        const cy = it.y + it.h/2;
+        [[7 + 3 * Math.SQRT2, { color:"15181D", transparency:55 }], [7 + 2 * Math.SQRT2, { color:"FFFFFF" }]]
+          .forEach(([r, fill]) => slide.addShape(pptx.ShapeType.diamond,
+            { x:px(it.cx)-r*s, y:Y(cy)-r*s, w:2*r*s, h:2*r*s, fill, line:{ type:"none" } }));
+        slide.addShape(pptx.ShapeType.diamond, { x:px(it.cx)-7*s, y:Y(cy)-7*s, w:14*s, h:14*s,
           fill:{ color:hx(it.done ? doneFill(it.color) : it.color) },
           line: it.done ? { color:hx(it.color), width:1.5 * s * 72 } : { type:"none" } });
         // shorten the label to its room, measured at the size PowerPoint will draw it
@@ -2430,7 +2444,7 @@ function exportPptx(mode){
         const room = it.textW + 4;
         if(it.textW >= 12){
           const text = textWidth(it.label, font) <= room ? it.label : clipText(it.label, room, font);
-          slide.addText(text, { x:px(it.cx)+9*s, y:Y(it.y), w:room*s, h:it.h*s, fontSize:9.5, bold:true,
+          slide.addText(text, { x:px(it.cx)+12*s, y:Y(it.y), w:room*s, h:it.h*s, fontSize:9.5, bold:true,
             color: it.done ? "5B6472" : "15181D", fontFace:"Segoe UI", valign:"middle", margin:0, wrap:false });
         }
       } else {

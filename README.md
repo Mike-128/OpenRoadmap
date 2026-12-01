@@ -26,7 +26,7 @@ internet). Everything you do autosaves in that browser.
 | Lanes | `+ Lane`, click a name to rename, hover a lane for ↑ ↓ ×, click its dot to recolour |
 | Lane note | click under a lane name to add a subtitle — owner, team, whatever; it shows in the exports too |
 | Collapse | the ▸ beside a lane name folds it to a one-line strip that still shows a miniature of its bars; **Collapse all** / **Expand all** sits in the header. What you see is what exports |
-| Milestones | sit on one line even a month apart: a label that would run into the next item is shortened (hover for the full text). Drag one onto a row of its own if you want its whole label |
+| Milestones | each diamond has a white ring and a thin dark edge, so dark colours stay easy to spot. They sit on one line even a month apart: a label that would run into the next item is shortened (hover for the full text). Drag one onto a row of its own if you want its whole label |
 | Window | `Start` and `Months` set which months are shown — they never alter the plan itself |
 | Sessions | `Roadmap ▾` — new, duplicate, switch between saved roadmaps, save to a file, reopen one |
 
