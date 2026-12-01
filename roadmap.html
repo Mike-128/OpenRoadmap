@@ -74,7 +74,7 @@ body{margin:0;background:var(--bg);color:var(--ink);
 .pdfopt input{margin:2px 0 0;grid-row:span 2;accent-color:var(--accent)}
 .pdfopt span{grid-column:2}
 .pdfopt select{padding:1px 5px;font-size:12px}
-.mlist li:has(input[name=pdfMode]:checked){border-color:var(--accent)}
+.mlist li:has(input[name=pdfMode]:checked),.mlist li:has(input[name=pptMode]:checked){border-color:var(--accent)}
 #title{font-size:15px;font-weight:650;letter-spacing:-.01em;padding:4px 8px;border-radius:6px;
   border:1px solid transparent;min-width:120px;outline:none}
 #title:hover{border-color:var(--line)}
@@ -270,7 +270,7 @@ kbd{background:var(--chip);border:1px solid var(--line-strong);border-bottom-wid
   <button id="btnCopy" title="Copy a PNG to the clipboard and paste straight into a slide">Copy image</button>
   <button id="btnPng">PNG</button>
   <button id="btnPdf" title="One long page sized to the roadmap, or pages to print">PDF</button>
-  <button id="btnPptx" class="primary">PowerPoint</button>
+  <button id="btnPptx" class="primary" title="Native shapes you can edit; a long roadmap can split across slides">PowerPoint</button>
   <div class="sep"></div>
   <button id="btnTheme" title="Toggle dark mode">&#9686;</button>
   <input type="file" id="fileInput" accept=".html,.htm,.json,text/html,application/json" hidden>
@@ -315,7 +315,7 @@ const GEO = { width:1280, labelW:200, headH:56, rowH:34, rowGap:8, padY:10, titl
 const FONT = { face:'"Segoe UI",Arial,Helvetica,sans-serif' };
 FONT.name = "600 13px " + FONT.face;
 FONT.sub  = "500 11.5px " + FONT.face;
-const APP_VERSION = "1.9.0";   // the tool — shown in the Roadmap menu
+const APP_VERSION = "1.10.0";   // the tool — shown in the Roadmap menu
 const SCHEMA = 4;              // the saved-roadmap format — see "format versions" below
 
 const STORE = "roadmapBuilder.v2";
@@ -324,6 +324,7 @@ const K_CURRENT = STORE + ".current";        // id of the roadmap last open
 const K_DOC     = id => STORE + ".doc." + id;
 const K_THEME   = STORE + ".theme";
 const K_PDF     = STORE + ".pdf";            // {mode, paper} last used for a PDF
+const K_PPTX    = STORE + ".pptx";           // "split" or "one", last used for a long PowerPoint
 
 /* localStorage that never throws — private windows, blocked storage, Node. */
 const LS = {
@@ -2262,127 +2263,245 @@ function escapeHtml(s){
   return String(s).replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c]));
 }
 
-/* ============================ PPTX ============================ */
-function exportPptx(){
+/* ============================ PPTX ============================
+   A 16:9 deck of native shapes. A roadmap that fits one slide at full width goes on one
+   slide. A taller one can either be scaled down onto one slide, or split across slides
+   at full size: the title and months repeat on each, and slides break between lanes
+   exactly as printed PDF pages do (pdfPlan), a lane taller than a slide between two of
+   its rows, carrying on under "Name (continued)". */
+const PPT = { SW:13.333, SH:7.5, M:0.42, top:0.95 };  // LAYOUT_WIDE, in inches; lanes start below `top`
+
+/** How the board goes onto slides: s is inches per board pixel; slides holds, for each
+    slide, its slices of lanes ({ lane, y0, y1 }), or null for the whole board. */
+function pptxSetup(L, mode){
+  const usableW = PPT.SW - PPT.M * 2;
+  const bodyH = L.height - L.titleH;                   // months header and lanes
+  const sW = usableW / L.width;                        // full slide width
+  // a slide's height, up to the very bottom edge, is what one slide has always allowed
+  if(mode !== "split" || bodyH * sW <= PPT.SH - 0.55 - PPT.M + 1e-6)
+    return { s: Math.min(sW, (PPT.SH - 0.55 - PPT.M) / bodyH), slides:[null] };
+  // split slides keep a bottom margin, with the slide number in it
+  const room = (PPT.SH - PPT.M - PPT.top) / sW - L.headH;
+  return { s:sW, slides: pdfPlan(L, room) };
+}
+
+/** Builds and downloads the deck. mode "split" spreads a long roadmap over several
+    slides; anything else scales it onto one. Resolves to the number of slides. */
+function exportPptx(mode){
+  if(typeof PptxGenJS === "undefined"){
+    toast("PowerPoint export is unavailable in this copy of the file");
+    return Promise.resolve(0);
+  }
+  const L = layout();
+  const { s, slides } = pptxSetup(L, mode);
+  const pptx = new PptxGenJS();
+  pptx.layout = "LAYOUT_WIDE";                     // 13.333 x 7.5 in
+  pptx.title = L.title;
+  const { SW, SH, M } = PPT;
+  const usableW = SW - M*2;
+  const head = L.titleH + L.headH;
+  const X0 = M + (usableW - L.width * s) / 2;
+  const px = v => X0 + v * s;                       // board x -> inches
+  const hx = h => (h || "#000000").replace("#","").toUpperCase();
+  const capW = (L.labelW - GEO.labelIndent - 8) * s;
+
+  slides.forEach((slices, idx) => {
+    const slide = pptx.addSlide();
+    slide.background = { color:"FFFFFF" };
+
+    // where board y lands on this slide, still in board pixels: the header stays put,
+    // each slice of lanes follows straight on from the one before. null: not on it.
+    let place, end, Y0;
+    if(!slices){
+      place = v => v;
+      end = L.height;
+      const slack = (SH - M - PPT.top) - (L.height - L.titleH) * s;
+      Y0 = PPT.top + Math.min(0.9, Math.max(0, slack / 2));   // nudge toward centre
+    } else {
+      let at = head;
+      const segs = slices.map(g => { const seg = { ...g, at }; at += g.y1 - g.y0; return seg; });
+      place = v => {
+        if(v < head) return v;
+        const g = segs.find(g => v >= g.y0 - 0.01 && v < g.y1 - 0.01);
+        return g ? g.at + v - g.y0 : null;
+      };
+      end = at;
+      Y0 = PPT.top;                                 // every slide's header at the same height
+    }
+    const py = v => Y0 + (v - L.titleH) * s;        // placed board y -> inches
+    // the done tick as a custom shape in a size-pixel box at placed position (ox, oy)
+    const tick = (ox, oy, size, color) => {
+      const k = size / 16 * s;
+      slide.addShape(pptx.ShapeType.custGeom, { x:px(ox), y:py(oy), w:size*s, h:size*s,
+        points: TICK.map(([a, b], i) => ({ x:a * k, y:b * k, ...(i ? {} : { moveTo:true }) })),
+        line:{ color:hx(color), width:2.4 * size / 16 * s * 72 } });
+    };
+
+    slide.addText(L.title, { x:M, y:0.28, w:usableW, h:0.45, fontSize:22, bold:true,
+                             color:"15181D", fontFace:"Segoe UI" });
+    if(slides.length > 1)
+      slide.addText(`${idx + 1} of ${slides.length}`, { x:SW - M - 1.5, y:SH - M + 0.04, w:1.5, h:0.24,
+        fontSize:9, color:"7C8494", fontFace:"Segoe UI", align:"right", valign:"middle", margin:0 });
+
+    // header band
+    slide.addShape(pptx.ShapeType.rect, { x:px(0), y:py(L.titleH), w:L.width*s, h:L.headH*s,
+                                          fill:{ color:"FAFBFC" }, line:{ type:"none" } });
+    L.years.forEach(yr => slide.addText(yr.label, {
+      x:px(yr.x), y:py(L.titleH)+0.02, w:yr.w*s, h:0.20, fontSize:9, bold:true, color:"697080",
+      align:"center", fontFace:"Segoe UI", margin:0 }));
+    L.months.forEach(m => slide.addText(m.label, {
+      x:px(m.x), y:py(L.titleH)+0.22, w:m.w*s, h:0.22, fontSize:10, bold:true, color:"15181D",
+      align:"center", fontFace:"Segoe UI", margin:0 }));
+
+    // grid lines
+    L.months.forEach(m => {
+      if(m.k === 0) return;
+      slide.addShape(pptx.ShapeType.line, { x:px(m.x), y:py(L.titleH), w:0, h:(end-L.titleH)*s,
+        line:{ color: m.quarter ? "C9CFD8" : "E8EBEF", width:0.75 } });
+    });
+    slide.addShape(pptx.ShapeType.line, { x:px(L.labelW), y:py(L.titleH), w:0, h:(end-L.titleH)*s,
+      line:{ color:"C9CFD8", width:1 } });
+    slide.addShape(pptx.ShapeType.line, { x:px(0), y:py(head), w:L.width*s, h:0,
+      line:{ color:"C9CFD8", width:1 } });
+
+    // lanes: a rule above each, then its colour dot, name and note. A lane carried over
+    // from the slide before is named again, in grey, as "(continued)".
+    const parts = slices || L.lanes.map(lane => ({ lane, y0:lane.y, y1:lane.y + lane.h }));
+    parts.forEach(g => {
+      const lane = g.lane, top = place(g.y0);
+      slide.addShape(pptx.ShapeType.line, { x:px(0), y:py(top), w:L.width*s, h:0,
+        line:{ color:"DFE3E8", width:0.75 } });
+      if(g.y0 > lane.y + 0.5){
+        slide.addShape(pptx.ShapeType.rect, { x:px(13), y:py(top + GEO.padY + 5), w:9*s, h:9*s,
+          fill:{ color:hx(lane.color) }, line:{ type:"none" } });
+        slide.addText(lane.name + " (continued)",
+          { x:px(GEO.labelIndent - 1), y:py(top + GEO.padY - 1), w:capW, h:GEO.nameLH*s,
+            fontSize:9, color:"7C8494", fontFace:"Segoe UI", valign:"top", margin:0, wrap:false });
+        return;
+      }
+      slide.addShape(pptx.ShapeType.rect, { x:px(13), y:py(top + lane.padY + 5), w:9*s, h:9*s,
+        fill:{ color:hx(lane.color) }, line:{ type:"none" } });
+
+      const nameH = lane.nameLines.length * GEO.nameLH;
+      slide.addText(lane.nameLines.join("\n"),
+        { x:px(GEO.labelIndent - 1), y:py(top + lane.padY - 1), w:capW,
+          h:Math.max(nameH, GEO.nameLH)*s, fontSize:10.5, bold:true, color:"15181D",
+          fontFace:"Segoe UI", valign:"top", margin:0, wrap:true, lineSpacingMultiple:0.95 });
+
+      if(lane.subLines.length){
+        slide.addText(lane.subLines.join("\n"),
+          { x:px(GEO.labelIndent - 1), y:py(top + lane.padY + nameH + GEO.subGap - 1),
+            w:capW, h:lane.subLines.length * GEO.subLH * s,
+            fontSize:9, color:"7C8494", fontFace:"Segoe UI", valign:"top", margin:0,
+            wrap:true, lineSpacingMultiple:0.95 });
+      }
+    });
+    // close off the last lane on a split slide
+    if(slices) slide.addShape(pptx.ShapeType.line, { x:px(0), y:py(end), w:L.width*s, h:0,
+      line:{ color:"DFE3E8", width:0.75 } });
+
+    if(L.now !== null){
+      slide.addShape(pptx.ShapeType.line, { x:px(L.now), y:py(head), w:0,
+        h:(end-head)*s, line:{ color:"3B6CF6", width:1.25, dashType:"dash" } });
+    }
+
+    // items: each on the slide that holds its row (slides never break through a row)
+    L.items.forEach(it => {
+      const at = place(it.y);
+      if(at === null) return;
+      const Y = v => py(v - it.y + at);              // this item's board y -> inches
+      if(it.mini){
+        if(it.type === "milestone"){
+          slide.addShape(pptx.ShapeType.diamond, { x:px(it.cx)-4*s, y:Y(it.y+3)-4*s, w:8*s, h:8*s,
+            fill:{ color:hx(it.done ? doneFill(it.color) : it.color), transparency:15 }, line:{ type:"none" } });
+        } else {
+          slide.addShape(pptx.ShapeType.roundRect, { x:px(it.x), y:Y(it.y), w:it.w*s, h:it.h*s, rectRadius:0.03,
+            fill:{ color:hx(it.done ? doneFill(it.color) : it.color), transparency:15 }, line:{ type:"none" } });
+        }
+        return;
+      }
+      if(it.type === "milestone"){
+        slide.addShape(pptx.ShapeType.diamond, { x:px(it.cx)-7*s, y:Y(it.y+it.h/2)-7*s, w:14*s, h:14*s,
+          fill:{ color:hx(it.done ? doneFill(it.color) : it.color) },
+          line: it.done ? { color:hx(it.color), width:1.5 * s * 72 } : { type:"none" } });
+        // shorten the label to its room, measured at the size PowerPoint will draw it
+        const ptPx = 9.5 / (72 * s);              // 9.5pt expressed in board pixels
+        const font = `600 ${ptPx}px ${FONT.face}`;
+        const room = it.textW + 4;
+        if(it.textW >= 12){
+          const text = textWidth(it.label, font) <= room ? it.label : clipText(it.label, room, font);
+          slide.addText(text, { x:px(it.cx)+9*s, y:Y(it.y), w:room*s, h:it.h*s, fontSize:9.5, bold:true,
+            color: it.done ? "5B6472" : "15181D", fontFace:"Segoe UI", valign:"middle", margin:0, wrap:false });
+        }
+      } else {
+        slide.addText(it.label, {
+          shape: pptx.ShapeType.roundRect, rectRadius:0.06,
+          x:px(it.x), y:Y(it.y), w:it.w*s, h:it.h*s,
+          fill:{ color:hx(it.done ? doneFill(it.color) : it.color) }, line:{ type:"none" },
+          fontSize:9.5, bold:true, color:hx(it.done ? doneInk(it.color) : ink(it.color)), fontFace:"Segoe UI",
+          // PptxGenJS 3.12 reads a margin array as [left, right, bottom, top] (points), not
+          // CSS order: the inset is 10px from the bar's edge, or 26px to clear a done tick
+          align:"left", valign:"middle", margin:[(it.done ? 26 : 10) * s * 72, 4, 0, 0], shrinkText:true });
+        if(it.done) tick(it.x + 9, at + it.h/2 - 6, 12, doneInk(it.color));
+      }
+    });
+  });
+
+  const n = slides.length;
+  return pptx.writeFile({ fileName: filename("pptx") })
+    .then(() => { toast(n > 1 ? `PowerPoint downloaded — ${n} slides, shapes stay editable`
+                              : "PowerPoint downloaded — shapes stay editable"); return n; })
+    .catch(err => { console.error(err); toast("Export failed"); return 0; });
+}
+
+/** The PowerPoint button. A roadmap that fits one slide exports straight away; a longer
+    one asks whether to split it across slides or scale it down onto one. */
+function pptxDialog(){
   if(typeof PptxGenJS === "undefined"){
     toast("PowerPoint export is unavailable in this copy of the file");
     return;
   }
   const L = layout();
-  const pptx = new PptxGenJS();
-  pptx.layout = "LAYOUT_WIDE";                     // 13.333 x 7.5 in
-  const SW = 13.333, SH = 7.5, M = 0.42;
-  const usableW = SW - M*2, usableH = SH - 0.55 - M;
-  const s = Math.min(usableW / L.width, usableH / (L.height - L.titleH));
-  const X0 = M + (usableW - L.width * s) / 2;
-  const top = 0.95;                                 // below the title
-  const slack = (SH - M - top) - (L.height - L.titleH) * s;
-  const Y0 = top + Math.min(0.9, Math.max(0, slack / 2));   // nudge toward centre
-  const px = v => X0 + v * s;                       // board x -> inches
-  const py = v => Y0 + (v - L.titleH) * s;          // board y -> inches
-  const hx = h => (h || "#000000").replace("#","").toUpperCase();
-  // the done tick as a custom shape in a size-pixel box at board position (ox, oy)
-  const tick = (ox, oy, size, color) => {
-    const k = size / 16 * s;
-    slide.addShape(pptx.ShapeType.custGeom, { x:px(ox), y:py(oy), w:size*s, h:size*s,
-      points: TICK.map(([a, b], i) => ({ x:a * k, y:b * k, ...(i ? {} : { moveTo:true }) })),
-      line:{ color:hx(color), width:2.4 * size / 16 * s * 72 } });
+  const split = pptxSetup(L, "split");
+  if(split.slides.length === 1){ exportPptx("one"); return; }
+  const one = pptxSetup(L, "one");
+  let mode = LS.get(K_PPTX) === "one" ? "one" : "split";
+  const n = split.slides.length;
+  const pct = Math.round(one.s / split.s * 100);
+
+  const box = document.getElementById("modal");
+  box.innerHTML = `<div class="mbox" role="dialog" aria-modal="true" aria-labelledby="pptHead">
+      <h2 id="pptHead">Export PowerPoint</h2>
+      <p>This roadmap is too tall for one slide at full size.</p>
+      <ul class="mlist">
+        <li><label class="pdfopt"><input type="radio" name="pptMode" value="split">
+          <b>Split across ${n} slides</b>
+          <span>Everything at full size. The title and months repeat on every slide, and
+            slides break between lanes.</span></label></li>
+        <li><label class="pdfopt"><input type="radio" name="pptMode" value="one">
+          <b>One slide, scaled to fit</b>
+          <span>The whole roadmap on a single slide, shrunk to ${pct}% of full size.</span></label></li>
+      </ul>
+      <div class="mfoot"><button id="pptCancel">Cancel</button><button class="primary" id="pptGo">Export PowerPoint</button></div>
+    </div>`;
+  box.hidden = false;
+
+  const q = id => document.getElementById(id);
+  const radios = [...box.querySelectorAll("input[name=pptMode]")];
+  const refresh = () => radios.forEach(r => { r.checked = r.value === mode; });
+  radios.forEach(r => { r.onchange = () => { mode = r.value; refresh(); }; });
+  const close = () => { box.hidden = true; box.innerHTML = ""; box.onclick = null; };
+  box.onclick = e => { if(e.target === box) close(); };
+  q("pptCancel").onclick = close;
+  q("pptGo").onclick = async () => {
+    LS.set(K_PPTX, mode);
+    const go = q("pptGo");
+    go.disabled = true; go.textContent = "Building…";
+    await exportPptx(mode);
+    close();
   };
-
-  const slide = pptx.addSlide();
-  slide.background = { color:"FFFFFF" };
-  slide.addText(L.title, { x:M, y:0.28, w:usableW, h:0.45, fontSize:22, bold:true,
-                           color:"15181D", fontFace:"Segoe UI" });
-
-  // header band
-  slide.addShape(pptx.ShapeType.rect, { x:px(0), y:py(L.titleH), w:L.width*s, h:L.headH*s,
-                                        fill:{ color:"FAFBFC" }, line:{ type:"none" } });
-  L.years.forEach(yr => slide.addText(yr.label, {
-    x:px(yr.x), y:py(L.titleH)+0.02, w:yr.w*s, h:0.20, fontSize:9, bold:true, color:"697080",
-    align:"center", fontFace:"Segoe UI", margin:0 }));
-  L.months.forEach(m => slide.addText(m.label, {
-    x:px(m.x), y:py(L.titleH)+0.22, w:m.w*s, h:0.22, fontSize:10, bold:true, color:"15181D",
-    align:"center", fontFace:"Segoe UI", margin:0 }));
-
-  // grid lines
-  L.months.forEach(m => {
-    if(m.k === 0) return;
-    slide.addShape(pptx.ShapeType.line, { x:px(m.x), y:py(L.titleH), w:0, h:(L.height-L.titleH)*s,
-      line:{ color: m.quarter ? "C9CFD8" : "E8EBEF", width:0.75 } });
-  });
-  slide.addShape(pptx.ShapeType.line, { x:px(L.labelW), y:py(L.titleH), w:0, h:(L.height-L.titleH)*s,
-    line:{ color:"C9CFD8", width:1 } });
-  slide.addShape(pptx.ShapeType.line, { x:px(0), y:py(L.titleH+L.headH), w:L.width*s, h:0,
-    line:{ color:"C9CFD8", width:1 } });
-
-  // lanes
-  L.lanes.forEach(lane => {
-    slide.addShape(pptx.ShapeType.line, { x:px(0), y:py(lane.y), w:L.width*s, h:0,
-      line:{ color:"DFE3E8", width:0.75 } });
-    slide.addShape(pptx.ShapeType.rect, { x:px(13), y:py(lane.y + lane.padY + 5), w:9*s, h:9*s,
-      fill:{ color:hx(lane.color) }, line:{ type:"none" } });
-
-    const nameH = lane.nameLines.length * GEO.nameLH;
-    slide.addText(lane.nameLines.join("\n"),
-      { x:px(GEO.labelIndent - 1), y:py(lane.y + lane.padY - 1), w:(L.labelW - GEO.labelIndent - 8)*s,
-        h:Math.max(nameH, GEO.nameLH)*s, fontSize:10.5, bold:true, color:"15181D",
-        fontFace:"Segoe UI", valign:"top", margin:0, wrap:true, lineSpacingMultiple:0.95 });
-
-    if(lane.subLines.length){
-      slide.addText(lane.subLines.join("\n"),
-        { x:px(GEO.labelIndent - 1), y:py(lane.y + lane.padY + nameH + GEO.subGap - 1),
-          w:(L.labelW - GEO.labelIndent - 8)*s, h:lane.subLines.length * GEO.subLH * s,
-          fontSize:9, color:"7C8494", fontFace:"Segoe UI", valign:"top", margin:0,
-          wrap:true, lineSpacingMultiple:0.95 });
-    }
-  });
-
-  if(L.now !== null){
-    slide.addShape(pptx.ShapeType.line, { x:px(L.now), y:py(L.titleH+L.headH), w:0,
-      h:(L.height-L.titleH-L.headH)*s, line:{ color:"3B6CF6", width:1.25, dashType:"dash" } });
-  }
-
-  // items
-  L.items.forEach(it => {
-    if(it.mini){
-      if(it.type === "milestone"){
-        slide.addShape(pptx.ShapeType.diamond, { x:px(it.cx)-4*s, y:py(it.y+3)-4*s, w:8*s, h:8*s,
-          fill:{ color:hx(it.done ? doneFill(it.color) : it.color), transparency:15 }, line:{ type:"none" } });
-      } else {
-        slide.addShape(pptx.ShapeType.roundRect, { x:px(it.x), y:py(it.y), w:it.w*s, h:it.h*s, rectRadius:0.03,
-          fill:{ color:hx(it.done ? doneFill(it.color) : it.color), transparency:15 }, line:{ type:"none" } });
-      }
-      return;
-    }
-    if(it.type === "milestone"){
-      slide.addShape(pptx.ShapeType.diamond, { x:px(it.cx)-7*s, y:py(it.y+it.h/2)-7*s, w:14*s, h:14*s,
-        fill:{ color:hx(it.done ? doneFill(it.color) : it.color) },
-        line: it.done ? { color:hx(it.color), width:1.5 * s * 72 } : { type:"none" } });
-      // shorten the label to its room, measured at the size PowerPoint will draw it
-      const ptPx = 9.5 / (72 * s);              // 9.5pt expressed in board pixels
-      const font = `600 ${ptPx}px ${FONT.face}`;
-      const room = it.textW + 4;
-      if(it.textW >= 12){
-        const text = textWidth(it.label, font) <= room ? it.label : clipText(it.label, room, font);
-        slide.addText(text, { x:px(it.cx)+9*s, y:py(it.y), w:room*s, h:it.h*s, fontSize:9.5, bold:true,
-          color: it.done ? "5B6472" : "15181D", fontFace:"Segoe UI", valign:"middle", margin:0, wrap:false });
-      }
-    } else {
-      slide.addText(it.label, {
-        shape: pptx.ShapeType.roundRect, rectRadius:0.06,
-        x:px(it.x), y:py(it.y), w:it.w*s, h:it.h*s,
-        fill:{ color:hx(it.done ? doneFill(it.color) : it.color) }, line:{ type:"none" },
-        fontSize:9.5, bold:true, color:hx(it.done ? doneInk(it.color) : ink(it.color)), fontFace:"Segoe UI",
-        // PptxGenJS 3.12 reads a margin array as [left, right, bottom, top] (points), not
-        // CSS order: the inset is 10px from the bar's edge, or 26px to clear a done tick
-        align:"left", valign:"middle", margin:[(it.done ? 26 : 10) * s * 72, 4, 0, 0], shrinkText:true });
-      if(it.done) tick(it.x + 9, it.y + it.h/2 - 6, 12, doneInk(it.color));
-    }
-  });
-
-  pptx.writeFile({ fileName: filename("pptx") })
-      .then(() => toast("PowerPoint downloaded — shapes stay editable"))
-      .catch(() => toast("Export failed"));
+  refresh();
+  q("pptGo").focus();
 }
 
 /* ============================ toolbar wiring ============================ */
@@ -2407,7 +2526,7 @@ document.getElementById("addLane").onclick = addLane;
 document.getElementById("btnPng").onclick = exportPng;
 document.getElementById("btnCopy").onclick = copyPng;
 document.getElementById("btnPdf").onclick = pdfDialog;
-document.getElementById("btnPptx").onclick = exportPptx;
+document.getElementById("btnPptx").onclick = pptxDialog;
 document.getElementById("fileInput").onchange = e => {
   const f = e.target.files[0];
   if(f) openFile(f);

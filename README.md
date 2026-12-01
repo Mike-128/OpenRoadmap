@@ -93,8 +93,17 @@ The version you're running is shown at the bottom of the **Roadmap ▾** menu.
   Each page is the same drawing as the PNG, at about 300 dpi. The tool remembers the
   layout you chose last time.
 - **PowerPoint** — a 16:9 `.pptx` where every bar, label and gridline is a native
-  shape, so you can restyle or nudge things in PowerPoint afterwards. A long roadmap
-  is scaled down to fit the one slide, so use PDF when it gets tall.
+  shape, so you can restyle or nudge things in PowerPoint afterwards. A roadmap too
+  tall for one slide gets a choice:
+  - **Split across slides.** Everything stays full size. The title and months repeat
+    on every slide and the slides are numbered. Slides break between lanes, the same
+    way printed PDF pages do. A lane taller than a whole slide breaks between two of
+    its rows and carries on as "(continued)".
+  - **One slide, scaled to fit.** Everything shrunk onto a single slide. The dialog
+    tells you how small it would get.
+
+  The tool remembers your choice. A roadmap that fits one slide exports straight
+  away, with no dialog.
 
 ## Editing the tool
 
@@ -124,7 +133,9 @@ note and item survives. New releases are picked up by themselves.
 node build/export-test.cjs
 ```
 
-Runs the real PowerPoint export headlessly and writes a deck to `build/out/`. It also
+Runs the real PowerPoint export headlessly and writes decks to `build/out/`, including a
+long roadmap split across slides (every bar on exactly one slide, nothing past the
+bottom margin, split lanes named again). It also
 checks the PDF export: how a long roadmap splits across printed pages (no gaps, nothing
 printed twice, no page break through a bar) and that the PDF file itself is well formed.
 

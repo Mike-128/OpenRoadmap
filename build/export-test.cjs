@@ -41,14 +41,20 @@ if(DONE.length !== 2 || !DONE.some(i => i.type === "bar")) throw new Error("expe
   else console.log("faded labels readable on their tint for every palette colour  ✓");
 }
 
-// Capture the deck instead of downloading it.
+// Capture each deck instead of downloading it, and hand its parts to the checks queued
+// for it (the deck is zipped; the JSZip bundled with PptxGenJS reads it back).
+const decks = [];
 PptxGenJS.prototype.writeFile = function (props) {
+  const { name, check } = decks.shift();
   return this.write("nodebuffer").then(buf => {
-    fs.writeFileSync(path.join(outDir, props.fileName), buf);
-    console.log("wrote", props.fileName, (buf.length / 1024).toFixed(1) + " KB");
-    // the deck is zipped; the JSZip bundled with PptxGenJS reads it back
+    fs.writeFileSync(path.join(outDir, name || props.fileName), buf);
+    console.log("wrote", name || props.fileName, (buf.length / 1024).toFixed(1) + " KB");
     return JSZip.loadAsync(buf).then(zip => Promise.all(
-      Object.values(zip.files).filter(f => !f.dir).map(f => f.async("string")))).then(parts => {
+      Object.values(zip.files).filter(f => !f.dir).map(f => f.async("string")))).then(check)
+      .then(() => props.fileName);
+  });
+};
+decks.push({ check: parts => {
       const leaked = PRIVATE.filter(p => parts.some(t => t.includes(p)));
       if (leaked.length) { console.log("FAIL  item details leaked into the deck: " + leaked.join(", ")); process.exitCode = 1; }
       else console.log("item description and link kept out of the deck  ✓");
@@ -69,10 +75,7 @@ PptxGenJS.prototype.writeFile = function (props) {
       // the done bar's label is moved along to clear its badge (27px, in EMU)
       const ins = [...slideXml.matchAll(/lIns="(\d+)"/g)].map(m => +m[1]);
       if(!ins.some(v => v > 88900 * 2)){ console.log("FAIL  the done bar's label is not inset past its tick"); process.exitCode = 1; }
-      return props.fileName;
-    });
-  });
-};
+} });
 
 // exercise lane notes too (text wrapping here uses the headless width estimate,
 // so line breaks can differ slightly from a real browser export)
@@ -95,7 +98,7 @@ state.lanes[3].collapsed = true;
 const L = layout();
 console.log("layout:", JSON.stringify({ w: L.width, h: L.height, lanes: L.lanes.length, items: L.items.length }));
 if (PRIVATE.some(p => JSON.stringify(L).includes(p))) { console.log("FAIL  item details reached the export layout"); process.exitCode = 1; }
-exportPptx();
+const oneSlide = exportPptx("one");
 
 /* ---- PDF: how the board is split across printed pages, and the file itself ---- */
 const zlib = require("node:zlib");
@@ -142,6 +145,40 @@ for(let k = 0; k < 12; k++){
 }
 const Lbig = layout();
 checkPlan(Lbig, "long roadmap");
+// the long roadmap as PowerPoint, split across slides: every bar exactly once, nothing
+// below a slide's bottom margin, split lanes named again, slides numbered
+{
+  const plan = pptxSetup(Lbig, "split");
+  check(plan.slides.length > 1 && pptxSetup(Lbig, "one").slides.length === 1, "split vs one-slide PowerPoint plans");
+  const labels = Lbig.items.filter(it => !it.mini && it.type === "bar").map(it => it.label);
+  const xml = t => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  decks.push({ name:"long-split.pptx", check: parts => {
+    const before = pdfFails;
+    const slides = parts.filter(t => t.includes("<p:sld "));
+    check(slides.length === plan.slides.length, `${slides.length} slides, planned ${plan.slides.length}`);
+    const all = slides.join("");
+    const twice = labels.filter(l => all.split(">" + xml(l) + "<").length - 1 !== 1);
+    check(!twice.length, "bars not on exactly one slide: " + twice.slice(0, 5).join(", "));
+    check(all.includes("Bulk lane 5 (continued)"), "a split lane is named again on the next slide");
+    check(slides.every((t, i) => t.includes(`>${i + 1} of ${slides.length}<`)), "slide numbers");
+    // every bar's bottom edge above the slide's bottom margin
+    const limit = (PPT.SH - PPT.M) * 914400 + 1;
+    let low = 0;
+    for(const t of slides) for(const sp of t.split("<p:sp>").slice(1)){
+      if(!/>Work \d+\.\d+</.test(sp)) continue;
+      const off = sp.match(/<a:off x="\d+" y="(\d+)"/), ext = sp.match(/<a:ext cx="\d+" cy="(\d+)"/);
+      if(off && ext && +off[1] + +ext[1] > limit) low++;
+    }
+    check(!low, `${low} bar(s) run past the bottom margin`);
+    // bars stay full height: the same size as on a roadmap that fits one slide
+    const sp = all.split("<p:sp>").find(sp => sp.includes(">Work 0.0<"));
+    const cy = sp && +sp.match(/<a:ext cx="\d+" cy="(\d+)"/)[1];
+    check(Math.abs(cy - GEO.rowH * plan.s * 914400) < 2, "split slides keep bars at full width scale");
+    if(pdfFails === before)
+      console.log(`pptx split  long roadmap on ${slides.length} slides, all ${labels.length} bars placed once, full size  ✓`);
+  } });
+  exportPptx("split");
+}
 const long = pdfSetup(Lbig, "long", "a4").pages[0];
 check(long.slices === null && long.boardH === Lbig.height, "one-page PDF must hold the whole board");
 console.log(`pdf long   one page ${(long.w / 72).toFixed(1)} x ${(long.h / 72).toFixed(1)} in for a ${Lbig.height}px-tall board`);
